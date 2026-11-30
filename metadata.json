@@ -1,0 +1,6 @@
+{
+  "name": "Redeemed Warrior",
+  "description": "AI battle soundtrack composer with neural network audio synthesis, owner export and subscription tier management, cloud track library, social sharing, real-time engagement analytics, and personalized recommendations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

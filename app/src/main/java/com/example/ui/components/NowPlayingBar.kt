@@ -1,0 +1,189 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.audio.PlaybackState
+import com.example.model.BattleTrack
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.EmberCrimson
+import com.example.ui.theme.ForgedSurfaceElevated
+import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.theme.SubtleOutline
+
+fun coverArtDrawableForKey(key: String): Int =
+  when (key) {
+    "valkyrie" -> R.drawable.img_album_valkyrie
+    "forge" -> R.drawable.img_forge_banner
+    else -> R.drawable.img_album_obsidian
+  }
+
+@Composable
+fun SpectrumVisualizer(
+  bands: List<Float>,
+  isPlaying: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val barCount = bands.size.coerceAtLeast(1)
+    val gap = 4.dp.toPx()
+    val totalGap = gap * (barCount - 1)
+    val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2f)
+    bands.forEachIndexed { idx, rawAmp ->
+      val amp = if (isPlaying) rawAmp.coerceIn(0.12f, 1f) else 0.14f
+      val barHeight = size.height * amp
+      val x = idx * (barWidth + gap)
+      val y = (size.height - barHeight) / 2f
+      drawRoundRect(
+        brush =
+          Brush.verticalGradient(
+            colors = listOf(BurnishedGold, EmberCrimson),
+          ),
+        topLeft = Offset(x, y),
+        size = Size(barWidth, barHeight),
+        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+      )
+    }
+  }
+}
+
+@Composable
+fun NowPlayingBar(
+  track: BattleTrack,
+  playbackState: PlaybackState,
+  onTogglePlay: () -> Unit,
+  onOpenDetail: () -> Unit,
+  onQuickShare: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val animatedProgress by
+    animateFloatAsState(
+      targetValue = playbackState.progress.coerceIn(0f, 1f),
+      animationSpec = tween(durationMillis = 120),
+      label = "playback_progress",
+    )
+
+  Surface(
+    color = ForgedSurfaceElevated,
+    shape = RoundedCornerShape(18.dp),
+    tonalElevation = 8.dp,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+        .border(1.dp, SubtleOutline, RoundedCornerShape(18.dp))
+        .clickable { onOpenDetail() }
+        .testTag("now_playing_bar"),
+  ) {
+    Column {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Image(
+          painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
+          contentDescription = "${track.title} artwork",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = track.title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = "${track.bpm} BPM • ${track.musicalKey}",
+              style = MonoMetricStyle,
+              color = BurnishedGold,
+              maxLines = 1,
+            )
+            SpectrumVisualizer(
+              bands = playbackState.spectrumBands.take(8),
+              isPlaying = playbackState.isPlaying,
+              modifier = Modifier.width(56.dp).height(14.dp),
+            )
+          }
+        }
+        IconButton(
+          onClick = onQuickShare,
+          modifier = Modifier.size(48.dp).testTag("mini_player_share_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Share,
+            contentDescription = "Share track",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(
+          onClick = onTogglePlay,
+          modifier =
+            Modifier.size(48.dp)
+              .clip(CircleShape)
+              .background(BurnishedGold)
+              .testTag("mini_player_play_button"),
+        ) {
+          Icon(
+            imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (playbackState.isPlaying) "Pause track" else "Play track",
+            tint = MaterialTheme.colorScheme.onPrimary,
+          )
+        }
+      }
+      LinearProgressIndicator(
+        progress = { animatedProgress },
+        color = BurnishedGold,
+        trackColor = SubtleOutline,
+        modifier = Modifier.fillMaxWidth().height(3.dp),
+      )
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Redeemed Warrior</string>
+    <string name="tagline_warrior">Neural Battle Soundtrack Forge</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="tab_forge">Forge</string>
+    <string name="tab_vault">Vault</string>
+    <string name="tab_analytics">Pulse</string>
+    <string name="tab_owner">Command</string>
+    <string name="owner_badge_free">OWNER ACCESS • ALWAYS FREE ($0.00)</string>
+</resources>

@@ -1,0 +1,301 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access unless explicitly permitted below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Bootstrapped Owner Admin: verified email check (zero DB reads in allow list)
+    function isOwnerAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'godsredeemedwarrior@gmail.com';
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.subscriptionTier in ['SQUIRE_FREE', 'VANGUARD_PRO', 'WARLORD_STUDIO', 'OWNER_FREE'] &&
+             data.subscriptionStatus in ['ACTIVE', 'PAUSED'] &&
+             data.monthlyExportsLimit is int && data.monthlyExportsLimit >= 0 && data.monthlyExportsLimit <= 1000000 &&
+             data.exportsUsed is int && data.exportsUsed >= 0 && data.exportsUsed <= 1000000 &&
+             data.preferredGenre is string && data.preferredGenre.size() >= 1 && data.preferredGenre.size() <= 60 &&
+             data.preferredBpm is int && data.preferredBpm >= 50 && data.preferredBpm <= 220 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBattleTrack(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.subtitle is string && data.subtitle.size() <= 160 &&
+             data.warCryTagline is string && data.warCryTagline.size() <= 200 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 50 &&
+             data.neuralAlgorithm is string && data.neuralAlgorithm.size() >= 1 && data.neuralAlgorithm.size() <= 60 &&
+             data.musicalKey is string && data.musicalKey.size() >= 1 && data.musicalKey.size() <= 30 &&
+             data.bpm is int && data.bpm >= 50 && data.bpm <= 220 &&
+             data.durationSeconds is int && data.durationSeconds >= 8 && data.durationSeconds <= 180 &&
+             data.rootMidiNote is int && data.rootMidiNote >= 24 && data.rootMidiNote <= 72 &&
+             data.brassIntensity is number && data.brassIntensity >= 0.0 && data.brassIntensity <= 1.0 &&
+             data.choirPadDepth is number && data.choirPadDepth >= 0.0 && data.choirPadDepth <= 1.0 &&
+             data.subBassWeight is number && data.subBassWeight >= 0.0 && data.subBassWeight <= 1.0 &&
+             data.distortionDrive is number && data.distortionDrive >= 0.0 && data.distortionDrive <= 1.0 &&
+             data.scaleIntervals is list && data.scaleIntervals.size() >= 1 && data.scaleIntervals.size() <= 12 &&
+             data.chordProgression is list && data.chordProgression.size() >= 1 && data.chordProgression.size() <= 16 &&
+             data.drumKickPattern is list && data.drumKickPattern.size() == 16 &&
+             data.drumSnarePattern is list && data.drumSnarePattern.size() == 16 &&
+             data.drumHatPattern is list && data.drumHatPattern.size() == 16 &&
+             data.melodyNotes is list && data.melodyNotes.size() == 16 &&
+             data.arpNotes is list && data.arpNotes.size() == 16 &&
+             data.neuralSummary is string && data.neuralSummary.size() <= 600 &&
+             data.coverArtKey in ['obsidian', 'valkyrie', 'forge'] &&
+             data.audioFormat is string && data.audioFormat.size() >= 1 && data.audioFormat.size() <= 50 &&
+             data.visibility in ['PUBLIC', 'PRIVATE'] &&
+             data.exportStatus in ['READY', 'CLOUD_ARCHIVED', 'EXPORTED'] &&
+             data.playCount is int && data.playCount >= 0 &&
+             data.shareCount is int && data.shareCount >= 0 &&
+             data.exportCount is int && data.exportCount >= 0 &&
+             data.youtubeShares is int && data.youtubeShares >= 0 &&
+             data.spotifyShares is int && data.spotifyShares >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExportJob(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.userEmail is string && data.userEmail.size() <= 160 &&
+             data.trackId is string && isValidId(data.trackId) &&
+             data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 100 &&
+             data.format in ['WAV_16_44', 'WAV_24_48', 'STEMS_PACK'] &&
+             data.status in ['PENDING', 'PROCESSING', 'COMPLETED', 'ARCHIVED'] &&
+             data.ownerComplimentary is bool &&
+             data.fileSizeKb is int && data.fileSizeKb >= 0 && data.fileSizeKb <= 500000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.trackId is string && isValidId(data.trackId) &&
+             data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 100 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 50 &&
+             data.eventType in ['PLAY', 'SHARE_YOUTUBE', 'SHARE_SPOTIFY', 'SHARE_SOCIAL', 'EXPORT_WAV', 'AI_COMPOSE'] &&
+             data.platform is string && data.platform.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidListeningHistory(data) {
+      return data.trackId is string && isValidId(data.trackId) &&
+             data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 100 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 50 &&
+             data.musicalKey is string && data.musicalKey.size() >= 1 && data.musicalKey.size() <= 30 &&
+             data.bpm is int && data.bpm >= 50 && data.bpm <= 220 &&
+             data.intensity is number && data.intensity >= 0.0 && data.intensity <= 1.0 &&
+             data.playedAt is timestamp && data.playedAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // Admins registry (read-only from client; managed out-of-band)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, write: if false;
+    }
+
+    // Users collection: PII isolated to owner of profile or Owner Admin
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'subscriptionTier', 'subscriptionStatus',
+                         'monthlyExportsLimit', 'exportsUsed', 'preferredGenre', 'preferredBpm',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'subscriptionTier', 'subscriptionStatus',
+                         'monthlyExportsLimit', 'exportsUsed', 'preferredGenre', 'preferredBpm',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         (isOwnerAdmin() && incoming().subscriptionTier == 'OWNER_FREE' && incoming().monthlyExportsLimit == 999999) ||
+                         (incoming().subscriptionTier == 'SQUIRE_FREE' && incoming().subscriptionStatus == 'ACTIVE' && incoming().monthlyExportsLimit == 5 && incoming().exportsUsed == 0)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isOwnerAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'displayName', 'email', 'subscriptionTier', 'subscriptionStatus',
+                            'monthlyExportsLimit', 'exportsUsed', 'preferredGenre', 'preferredBpm', 'updatedAt'
+                          ])) ||
+                         (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'displayName', 'preferredGenre', 'preferredBpm', 'exportsUsed', 'updatedAt'
+                          ]) &&
+                          incoming().exportsUsed >= existing().exportsUsed)
+                       );
+
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+
+      // User Listening History subcollection (Recommendation Engine)
+      match /listening_history/{historyId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(historyId) && (request.auth.uid == userId || isOwnerAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwnerAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(historyId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['trackId', 'trackTitle', 'genre', 'musicalKey', 'bpm', 'intensity', 'playedAt']) &&
+                         incoming().keys().hasOnly(['trackId', 'trackTitle', 'genre', 'musicalKey', 'bpm', 'intensity', 'playedAt']) &&
+                         isValidListeningHistory(incoming());
+
+        allow update, delete: if isSignedIn() && isValidId(userId) && isValidId(historyId) && (request.auth.uid == userId || isOwnerAdmin());
+      }
+    }
+
+    // Battle Tracks Cloud Vault
+    match /tracks/{trackId} {
+      allow get: if isSignedIn() && isValidId(trackId) && (
+        existing().userId == request.auth.uid || existing().visibility == 'PUBLIC' || isOwnerAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || existing().visibility == 'PUBLIC' || isOwnerAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().playCount == 0 &&
+                       incoming().shareCount == 0 &&
+                       incoming().exportCount == 0 &&
+                       incoming().youtubeShares == 0 &&
+                       incoming().spotifyShares == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'authorName', 'title', 'subtitle', 'warCryTagline', 'genre',
+                         'neuralAlgorithm', 'musicalKey', 'bpm', 'durationSeconds', 'rootMidiNote',
+                         'brassIntensity', 'choirPadDepth', 'subBassWeight', 'distortionDrive',
+                         'scaleIntervals', 'chordProgression', 'drumKickPattern', 'drumSnarePattern',
+                         'drumHatPattern', 'melodyNotes', 'arpNotes', 'neuralSummary', 'coverArtKey',
+                         'audioFormat', 'visibility', 'exportStatus', 'playCount', 'shareCount',
+                         'exportCount', 'youtubeShares', 'spotifyShares', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'authorName', 'title', 'subtitle', 'warCryTagline', 'genre',
+                         'neuralAlgorithm', 'musicalKey', 'bpm', 'durationSeconds', 'rootMidiNote',
+                         'brassIntensity', 'choirPadDepth', 'subBassWeight', 'distortionDrive',
+                         'scaleIntervals', 'chordProgression', 'drumKickPattern', 'drumSnarePattern',
+                         'drumHatPattern', 'melodyNotes', 'arpNotes', 'neuralSummary', 'coverArtKey',
+                         'audioFormat', 'visibility', 'exportStatus', 'playCount', 'shareCount',
+                         'exportCount', 'youtubeShares', 'spotifyShares', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBattleTrack(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       isValidBattleTrack(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Track author or Owner Admin updating metadata/visibility/export state
+                         ((existing().userId == request.auth.uid || isOwnerAdmin()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'subtitle', 'visibility', 'exportStatus', 'audioFormat', 'updatedAt'
+                          ])) ||
+                         // Action 2: Engagement counter increments on readable tracks
+                         ((existing().userId == request.auth.uid || existing().visibility == 'PUBLIC' || isOwnerAdmin()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'playCount', 'shareCount', 'exportCount', 'youtubeShares', 'spotifyShares', 'updatedAt'
+                          ]) &&
+                          incoming().playCount >= existing().playCount &&
+                          incoming().shareCount >= existing().shareCount &&
+                          incoming().exportCount >= existing().exportCount &&
+                          incoming().youtubeShares >= existing().youtubeShares &&
+                          incoming().spotifyShares >= existing().spotifyShares)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(trackId) && (existing().userId == request.auth.uid || isOwnerAdmin());
+    }
+
+    // Track Export Queue & Master Delivery Jobs
+    match /export_jobs/{jobId} {
+      allow get: if isSignedIn() && isValidId(jobId) && (existing().userId == request.auth.uid || isOwnerAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isOwnerAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(jobId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'trackId', 'trackTitle', 'format',
+                         'status', 'ownerComplimentary', 'fileSizeKb', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'trackId', 'trackTitle', 'format',
+                         'status', 'ownerComplimentary', 'fileSizeKb', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidExportJob(incoming()) &&
+                       (incoming().status == 'PENDING' || incoming().status == 'COMPLETED') &&
+                       (isOwnerAdmin() || !incoming().ownerComplimentary);
+
+      allow update: if isSignedIn() &&
+                       isValidId(jobId) &&
+                       isOwnerAdmin() &&
+                       isValidExportJob(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'format', 'fileSizeKb', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(jobId) && (existing().userId == request.auth.uid || isOwnerAdmin());
+    }
+
+    // Real-Time Audience Engagement Analytics
+    match /analytics_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (existing().userId == request.auth.uid || isOwnerAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isOwnerAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'trackId', 'trackTitle', 'genre', 'eventType', 'platform', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'trackId', 'trackTitle', 'genre', 'eventType', 'platform', 'createdAt'
+                       ]) &&
+                       isValidAnalyticsEvent(incoming());
+
+      allow update, delete: if isOwnerAdmin() && isValidId(eventId);
+    }
+  }
+}

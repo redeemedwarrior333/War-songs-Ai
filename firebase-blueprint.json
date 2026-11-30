@@ -1,0 +1,407 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Warrior user profile, subscription tier, export quota, and listening preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Warrior display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (isolated to owner/admin reads)."
+        },
+        "subscriptionTier": {
+          "type": "string",
+          "enum": ["SQUIRE_FREE", "VANGUARD_PRO", "WARLORD_STUDIO", "OWNER_FREE"],
+          "description": "Subscription tier. Owner is always OWNER_FREE."
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED"],
+          "description": "Subscription active status."
+        },
+        "monthlyExportsLimit": {
+          "type": "integer",
+          "description": "Maximum allowed high-quality exports per month."
+        },
+        "exportsUsed": {
+          "type": "integer",
+          "description": "Exports consumed in current period."
+        },
+        "preferredGenre": {
+          "type": "string",
+          "description": "Learned preferred soundtrack genre."
+        },
+        "preferredBpm": {
+          "type": "integer",
+          "description": "Learned preferred tempo in BPM."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "subscriptionTier",
+        "subscriptionStatus",
+        "monthlyExportsLimit",
+        "exportsUsed",
+        "preferredGenre",
+        "preferredBpm",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BattleTrack": {
+      "title": "BattleTrack",
+      "description": "AI-composed epic battle soundtrack with neural score parameters and engagement counters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Creator Firebase Auth UID."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Creator display name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Track title."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Track subtitle or campaign lore."
+        },
+        "warCryTagline": {
+          "type": "string",
+          "description": "Short heroic tagline."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Battle soundtrack genre."
+        },
+        "neuralAlgorithm": {
+          "type": "string",
+          "description": "Neural network algorithm preset used."
+        },
+        "musicalKey": {
+          "type": "string",
+          "description": "Musical key and mode."
+        },
+        "bpm": {
+          "type": "integer",
+          "description": "Tempo in beats per minute."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Synthesized soundtrack duration in seconds."
+        },
+        "rootMidiNote": {
+          "type": "integer",
+          "description": "Root MIDI note for audio synthesis."
+        },
+        "brassIntensity": {
+          "type": "number",
+          "description": "Brass layer intensity (0.0 to 1.0)."
+        },
+        "choirPadDepth": {
+          "type": "number",
+          "description": "Choir pad depth (0.0 to 1.0)."
+        },
+        "subBassWeight": {
+          "type": "number",
+          "description": "Sub-bass weight (0.0 to 1.0)."
+        },
+        "distortionDrive": {
+          "type": "number",
+          "description": "Harmonic saturation drive (0.0 to 1.0)."
+        },
+        "scaleIntervals": {
+          "type": "array",
+          "description": "Semitone scale intervals."
+        },
+        "chordProgression": {
+          "type": "array",
+          "description": "Scale-degree chord progression."
+        },
+        "drumKickPattern": {
+          "type": "array",
+          "description": "16-step taiko kick velocities."
+        },
+        "drumSnarePattern": {
+          "type": "array",
+          "description": "16-step anvil snare velocities."
+        },
+        "drumHatPattern": {
+          "type": "array",
+          "description": "16-step percussion hi-hat velocities."
+        },
+        "melodyNotes": {
+          "type": "array",
+          "description": "16-step melodic motif scale degrees."
+        },
+        "arpNotes": {
+          "type": "array",
+          "description": "16-step ostinato arpeggio scale degrees."
+        },
+        "neuralSummary": {
+          "type": "string",
+          "description": "AI composition notes."
+        },
+        "coverArtKey": {
+          "type": "string",
+          "enum": ["obsidian", "valkyrie", "forge"],
+          "description": "Bundled cover art key."
+        },
+        "audioFormat": {
+          "type": "string",
+          "description": "Master audio format spec."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["PUBLIC", "PRIVATE"],
+          "description": "Track visibility."
+        },
+        "exportStatus": {
+          "type": "string",
+          "enum": ["READY", "CLOUD_ARCHIVED", "EXPORTED"],
+          "description": "Cloud audio export state."
+        },
+        "playCount": {
+          "type": "integer",
+          "description": "Total plays."
+        },
+        "shareCount": {
+          "type": "integer",
+          "description": "Total social shares."
+        },
+        "exportCount": {
+          "type": "integer",
+          "description": "Total high-quality audio exports."
+        },
+        "youtubeShares": {
+          "type": "integer",
+          "description": "YouTube shares count."
+        },
+        "spotifyShares": {
+          "type": "integer",
+          "description": "Spotify shares count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update."
+        }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "title",
+        "subtitle",
+        "warCryTagline",
+        "genre",
+        "neuralAlgorithm",
+        "musicalKey",
+        "bpm",
+        "durationSeconds",
+        "rootMidiNote",
+        "brassIntensity",
+        "choirPadDepth",
+        "subBassWeight",
+        "distortionDrive",
+        "scaleIntervals",
+        "chordProgression",
+        "drumKickPattern",
+        "drumSnarePattern",
+        "drumHatPattern",
+        "melodyNotes",
+        "arpNotes",
+        "neuralSummary",
+        "coverArtKey",
+        "audioFormat",
+        "visibility",
+        "exportStatus",
+        "playCount",
+        "shareCount",
+        "exportCount",
+        "youtubeShares",
+        "spotifyShares",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExportJob": {
+      "title": "ExportJob",
+      "description": "High-quality audio export job managed in the Owner Dashboard.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "userEmail": {
+          "type": "string"
+        },
+        "trackId": {
+          "type": "string"
+        },
+        "trackTitle": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["WAV_16_44", "WAV_24_48", "STEMS_PACK"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PROCESSING", "COMPLETED", "ARCHIVED"]
+        },
+        "ownerComplimentary": {
+          "type": "boolean"
+        },
+        "fileSizeKb": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "trackId",
+        "trackTitle",
+        "format",
+        "status",
+        "ownerComplimentary",
+        "fileSizeKb",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Real-time engagement telemetry event (plays, social shares, exports).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "trackId": {
+          "type": "string"
+        },
+        "trackTitle": {
+          "type": "string"
+        },
+        "genre": {
+          "type": "string"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["PLAY", "SHARE_YOUTUBE", "SHARE_SPOTIFY", "SHARE_SOCIAL", "EXPORT_WAV", "AI_COMPOSE"]
+        },
+        "platform": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "trackId",
+        "trackTitle",
+        "genre",
+        "eventType",
+        "platform",
+        "createdAt"
+      ]
+    },
+    "ListeningHistoryEntry": {
+      "title": "ListeningHistoryEntry",
+      "description": "User listening history record driving the personalized recommendation engine.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string"
+        },
+        "trackTitle": {
+          "type": "string"
+        },
+        "genre": {
+          "type": "string"
+        },
+        "musicalKey": {
+          "type": "string"
+        },
+        "bpm": {
+          "type": "integer"
+        },
+        "intensity": {
+          "type": "number"
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackId",
+        "trackTitle",
+        "genre",
+        "musicalKey",
+        "bpm",
+        "intensity",
+        "playedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles, subscription tiers, and export quotas."
+    },
+    "/users/{userId}/listening_history/{historyId}": {
+      "schema": { "$ref": "#/entities/ListeningHistoryEntry" },
+      "description": "Per-user listening history for personalized soundtrack recommendations."
+    },
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/BattleTrack" },
+      "description": "Cloud-synced battle soundtrack compositions and neural synthesis scores."
+    },
+    "/export_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ExportJob" },
+      "description": "High-quality audio export queue and archive records."
+    },
+    "/analytics_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Real-time audience engagement events."
+    }
+  }
+}
