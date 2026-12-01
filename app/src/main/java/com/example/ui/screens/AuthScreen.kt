@@ -53,8 +53,11 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SubtleOutline
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
-  var errorMessage by remember { mutableStateOf<String?>(null) }
+fun AuthScreen(
+  onAuthSuccess: () -> Unit,
+  initialErrorMessage: String? = null,
+) {
+  var errorMessage by remember(initialErrorMessage) { mutableStateOf(initialErrorMessage) }
 
   Scaffold(containerColor = ObsidianVoid) { innerPadding ->
     Box(

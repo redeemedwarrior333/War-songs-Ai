@@ -12,5 +12,5 @@
     <!-- Placeholder so the project compiles without google-services.json.
          Replace with the real OAuth web client ID (or add google-services.json,
          which generates this resource automatically) for Google Sign-In to work. -->
-    <string name="default_web_client_id">placeholder-web-client-id.apps.googleusercontent.com</string>
+    <string name="default_web_client_id">UNCONFIGURED</string>
 </resources>

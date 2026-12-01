@@ -85,6 +85,7 @@ import com.example.ui.theme.RedeemedWarriorTheme
 import com.example.viewmodel.UiState
 import com.example.viewmodel.WarriorViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -123,6 +124,24 @@ class MainActivity : ComponentActivity() {
 fun AppNavigation() {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val firebaseInitialized =
+    remember(context) {
+      try {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+  if (!firebaseInitialized) {
+    AuthScreen(
+      onAuthSuccess = {},
+      initialErrorMessage =
+        "Firebase configuration (app/google-services.json) is missing in this build. Add it to enable Google Sign-In, Cloud Vault, and AI composition.",
+    )
+    return
+  }
+
   val credentialManager = remember(context) { CredentialManager.create(context) }
 
   var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
