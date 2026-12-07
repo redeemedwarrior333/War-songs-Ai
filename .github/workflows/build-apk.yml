@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,19 +26,43 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Generate debug keystore
+      - name: Create debug keystore (only if not committed)
         run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android -keypass android \
-            -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Print signing certificate fingerprints
+        run: |
+          echo "==== Register these fingerprints in Firebase console ===="
+          echo "Firebase Project Settings -> Your apps -> War Songs -> Add fingerprint"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
 
       - name: Build debug APK
         run: |
           set -o pipefail
           gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt
+
+      - name: Commit stable debug keystore so future builds use the same key
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git ls-files --error-unmatch debug.keystore >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git add -f debug.keystore
+            git commit -m "Pin stable CI debug keystore so Firebase sign-in works"
+            git push origin HEAD:main
+          else
+            echo "debug.keystore already committed, keeping existing key."
+          fi
 
       - name: Emit errors as annotations
         if: failure()
