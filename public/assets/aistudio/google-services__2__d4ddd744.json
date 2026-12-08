@@ -417,43 +417,6 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:8322008385:android:b022d0f4249a8b187e8dc0",
-        "android_client_info": {
-          "package_name": "com.aistudio.warriorstudio.kxqvrm"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "8322008385-qqeqmn5ohkdp5pjc8cui9oopl0p3rro2.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.warriorstudio.kxqvrm",
-            "certificate_hash": "ea11bc635e5e0e71af49c8df7053343933b09815"
-          }
-        },
-        {
-          "client_id": "8322008385-n7evup8itil3lk35toorsofpoqgenct5.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyAIymKvfYnaAPGOtnzmCAeeymTge2-sUck"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "8322008385-n7evup8itil3lk35toorsofpoqgenct5.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
         "mobilesdk_app_id": "1:8322008385:android:e17a05347a0f189f7e8dc0",
         "android_client_info": {
           "package_name": "com.redeemedwarrior.ohanatalk"

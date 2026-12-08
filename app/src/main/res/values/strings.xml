@@ -2,6 +2,12 @@
     <string name="app_name">Redeemed Warrior</string>
     <string name="tagline_warrior">Neural Battle Soundtrack Forge</string>
     <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_in_google_choose">Choose Another Google Account</string>
+    <string name="sign_in_more_divider">OR CONTINUE WITH</string>
+    <string name="sign_in_github">GitHub</string>
+    <string name="sign_in_microsoft">Microsoft</string>
+    <string name="sign_in_apple">Apple</string>
+    <string name="sign_in_x">X (Twitter)</string>
     <string name="sign_out">Sign out</string>
     <string name="tab_forge">Forge</string>
     <string name="tab_vault">Vault</string>
