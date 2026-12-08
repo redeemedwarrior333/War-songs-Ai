@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
@@ -38,11 +42,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.core.getDeviceAppCheckDebugSecret
 import com.example.model.ExportJob
 import com.example.model.ExportStatus
 import com.example.model.OWNER_EMAIL
@@ -70,7 +81,11 @@ fun OwnerDashboardScreen(
   onSignOut: () -> Unit,
   contentPadding: PaddingValues,
 ) {
+  val context = LocalContext.current
+  val context = LocalContext.current
   val currentProfile = (currentProfileState as? UiState.Success)?.data
+  var debugTokenCopied by remember { mutableStateOf(false) }
+  var debugTokenCopied by remember { mutableStateOf(false) }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -197,6 +212,122 @@ fun OwnerDashboardScreen(
                   style = MonoMetricStyle,
                   color = EmeraldShield,
                 )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (BuildConfig.DEBUG) {
+      val debugSecret = getDeviceAppCheckDebugSecret(context)
+      item {
+        Surface(
+          color = ForgedSurfaceElevated,
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .border(1.dp, AzureRune.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+              .testTag("owner_appcheck_debug_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(Icons.Filled.Shield, contentDescription = null, tint = AzureRune, modifier = Modifier.size(20.dp))
+              Text(
+                text = "Debug APK • App Check Device Token",
+                style = MaterialTheme.typography.titleMedium,
+                color = AzureRune,
+              )
+            }
+            Text(
+              text =
+                "Physical-device debug APKs use an auto-generated debug secret. Register this token in Firebase Console -> App Check -> Apps -> Manage debug tokens to unlock cloud AI & DB on this phone.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (debugSecret != null) {
+              Text(
+                text = debugSecret,
+                style = MonoMetricStyle,
+                color = BurnishedGold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              OutlinedButton(
+                onClick = {
+                  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugSecret))
+                  debugTokenCopied = true
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_copy_debug_token_button"),
+              ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (debugTokenCopied) "Copied Device Debug Token" else "Copy Device Debug Token")
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (BuildConfig.DEBUG) {
+      val debugSecret = getDeviceAppCheckDebugSecret(context)
+      item {
+        Surface(
+          color = ForgedSurfaceElevated,
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .border(1.dp, AzureRune.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+              .testTag("owner_appcheck_debug_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(Icons.Filled.Shield, contentDescription = null, tint = AzureRune, modifier = Modifier.size(20.dp))
+              Text(
+                text = "Debug APK • App Check Device Token",
+                style = MaterialTheme.typography.titleMedium,
+                color = AzureRune,
+              )
+            }
+            Text(
+              text =
+                "Physical-device debug APKs use an auto-generated debug secret. Register this token in Firebase Console -> App Check -> Apps -> Manage debug tokens to unlock cloud AI & DB on this phone.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (debugSecret != null) {
+              Text(
+                text = debugSecret,
+                style = MonoMetricStyle,
+                color = BurnishedGold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              OutlinedButton(
+                onClick = {
+                  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugSecret))
+                  debugTokenCopied = true
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_copy_debug_token_button"),
+              ) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (debugTokenCopied) "Copied Device Debug Token" else "Copy Device Debug Token")
               }
             }
           }

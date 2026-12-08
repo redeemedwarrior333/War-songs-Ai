@@ -214,6 +214,7 @@ private fun RedeemedWarriorStudioShell(
 
   val forgeForm by viewModel.forgeForm.collectAsStateWithLifecycle()
   val composeState by viewModel.composeState.collectAsStateWithLifecycle()
+  val lyricsGenLoading by viewModel.lyricsGenLoading.collectAsStateWithLifecycle()
   val recommendationState by viewModel.recommendationState.collectAsStateWithLifecycle()
   val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
   val myTracksState by viewModel.myTracksState.collectAsStateWithLifecycle()
@@ -366,16 +367,19 @@ private fun RedeemedWarriorStudioShell(
                 ForgeScreen(
                   form = forgeForm,
                   composeState = composeState,
+                  lyricsGenLoading = lyricsGenLoading,
                   recommendationState = recommendationState,
                   recommendedTracks = recommendedTracks,
                   listeningHistory = listeningHistory,
                   userProfile = userProfile,
                   isOwner = viewModel.isOwner,
                   onUpdateForm = viewModel::updateForgeForm,
+                  onGenerateLyrics = viewModel::generateLyricsForForge,
                   onComposeClick = viewModel::composeBattleSoundtrack,
                   onRefreshRecommendations = viewModel::refreshAiRecommendations,
                   onLoadRecommendation = viewModel::loadRecommendationIntoForge,
                   onPlayTrack = viewModel::playOrToggleTrack,
+                  onSelectTrack = viewModel::selectTrack,
                   contentPadding = contentPadding,
                 )
               WarriorTab.VAULT ->
@@ -387,6 +391,10 @@ private fun RedeemedWarriorStudioShell(
                   playbackState = playbackState,
                   onPlayTrack = viewModel::playOrToggleTrack,
                   onSelectTrack = viewModel::selectTrack,
+                  onRemixTrack = { track ->
+                    viewModel.remixTrackInForge(track)
+                    activeTab = WarriorTab.FORGE
+                  },
                   onSharePlatform = { track, platform ->
                     viewModel.shareToSocialPlatform(context, track, platform)
                   },
@@ -439,6 +447,11 @@ private fun RedeemedWarriorStudioShell(
       playbackState = playbackState,
       onDismiss = { viewModel.selectTrack(null) },
       onTogglePlay = { viewModel.playOrToggleTrack(track) },
+      onSeekTo = viewModel::seekPlayback,
+      onRemixTrack = { t ->
+        viewModel.remixTrackInForge(t)
+        activeTab = WarriorTab.FORGE
+      },
       onSharePlatform = { platform ->
         viewModel.shareToSocialPlatform(context, track, platform)
       },

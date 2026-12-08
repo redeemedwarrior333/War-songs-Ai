@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,10 +46,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.audio.PlaybackState
 import com.example.model.BattleTrack
+import com.example.ui.theme.AzureRune
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.EmberCrimson
 import com.example.ui.theme.ForgedSurfaceElevated
 import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SubtleOutline
 
 fun coverArtDrawableForKey(key: String): Int =
@@ -60,6 +61,13 @@ fun coverArtDrawableForKey(key: String): Int =
     else -> R.drawable.img_album_obsidian
   }
 
+fun formatDurationMs(ms: Long): String {
+  val totalSec = (ms / 1000L).coerceAtLeast(0L)
+  val mins = totalSec / 60L
+  val secs = totalSec % 60L
+  return "%d:%02d".format(mins, secs)
+}
+
 @Composable
 fun SpectrumVisualizer(
   bands: List<Float>,
@@ -68,11 +76,11 @@ fun SpectrumVisualizer(
 ) {
   Canvas(modifier = modifier) {
     val barCount = bands.size.coerceAtLeast(1)
-    val gap = 4.dp.toPx()
+    val gap = 3.dp.toPx()
     val totalGap = gap * (barCount - 1)
     val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(2f)
     bands.forEachIndexed { idx, rawAmp ->
-      val amp = if (isPlaying) rawAmp.coerceIn(0.12f, 1f) else 0.14f
+      val amp = if (isPlaying) rawAmp.coerceIn(0.14f, 1f) else 0.14f
       val barHeight = size.height * amp
       val x = idx * (barWidth + gap)
       val y = (size.height - barHeight) / 2f
@@ -113,43 +121,72 @@ fun NowPlayingBar(
       modifier
         .fillMaxWidth()
         .padding(horizontal = 12.dp, vertical = 6.dp)
-        .border(1.dp, SubtleOutline, RoundedCornerShape(18.dp))
+        .border(
+          1.dp,
+          if (playbackState.isPlaying) BurnishedGold.copy(alpha = 0.65f) else SubtleOutline,
+          RoundedCornerShape(18.dp),
+        )
         .clickable { onOpenDetail() }
         .testTag("now_playing_bar"),
   ) {
     Column {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Image(
-          painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
-          contentDescription = "${track.title} artwork",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
-        )
+        Box {
+          Image(
+            painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
+            contentDescription = "${track.title} artwork",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
+          )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = track.title,
+              style = MaterialTheme.typography.titleMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Surface(
+              color = AzureRune.copy(alpha = 0.18f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = playbackState.currentSection,
+                style = MaterialTheme.typography.labelSmall,
+                color = AzureRune,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(2.dp))
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
-              text = "${track.bpm} BPM • ${track.musicalKey}",
+              text =
+                if (playbackState.durationMs > 0L) {
+                  "${formatDurationMs(playbackState.positionMs)} / ${formatDurationMs(playbackState.durationMs)}"
+                } else {
+                  "${track.bpm} BPM • ${track.musicalKey}"
+                },
               style = MonoMetricStyle,
               color = BurnishedGold,
               maxLines = 1,
             )
             SpectrumVisualizer(
-              bands = playbackState.spectrumBands.take(8),
+              bands = playbackState.spectrumBands.take(12),
               isPlaying = playbackState.isPlaying,
-              modifier = Modifier.width(56.dp).height(14.dp),
+              modifier = Modifier.width(68.dp).height(14.dp),
             )
           }
         }
@@ -174,7 +211,7 @@ fun NowPlayingBar(
           Icon(
             imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             contentDescription = if (playbackState.isPlaying) "Pause track" else "Play track",
-            tint = MaterialTheme.colorScheme.onPrimary,
+            tint = ObsidianVoid,
           )
         }
       }

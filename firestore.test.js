@@ -44,6 +44,9 @@ function validTrackPayload(uid, overrides = {}) {
     melodyNotes: [0, -1, 2, 4, 7, -1, 5, 4, 3, -1, 2, 0, 4, 5, 7, -1],
     arpNotes: [0, 2, 4, 7, 0, 2, 4, 7, 5, 7, 9, 12, 4, 6, 7, 11],
     neuralSummary: "Synthesized via Transformer-Harmony v4 in D Minor with war taiko polyrhythms.",
+    lyrics: "[Verse 1]\nHold the line in thunder\n[Chorus]\nRise redeemed warrior",
+    styleTags: "orchestral war drums, epic brass, heroic choir",
+    instrumentalOnly: false,
     coverArtKey: "obsidian",
     audioFormat: "WAV 44.1kHz 16-bit",
     visibility: "PUBLIC",
@@ -194,6 +197,20 @@ test("Tracks collection: Kotlin payloads, query alignment, @DocumentId guard, an
   await assertFails(
     aliceDb.collection("tracks").doc("track_future").set(
       validTrackPayload(ALICE_UID, { createdAt: new Date(Date.now() + 60000) })
+    )
+  );
+
+  // Reject oversized lyrics (> 1500 chars)
+  await assertFails(
+    aliceDb.collection("tracks").doc("track_long_lyrics").set(
+      validTrackPayload(ALICE_UID, { lyrics: "x".repeat(1501) })
+    )
+  );
+
+  // Reject oversized lyrics (> 1500 chars)
+  await assertFails(
+    aliceDb.collection("tracks").doc("track_long_lyrics").set(
+      validTrackPayload(ALICE_UID, { lyrics: "x".repeat(1501) })
     )
   );
 

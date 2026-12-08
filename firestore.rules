@@ -71,6 +71,9 @@ service cloud.firestore {
              data.melodyNotes is list && data.melodyNotes.size() == 16 &&
              data.arpNotes is list && data.arpNotes.size() == 16 &&
              data.neuralSummary is string && data.neuralSummary.size() <= 600 &&
+             (!('lyrics' in data) || (data.lyrics is string && data.lyrics.size() <= 1500)) &&
+             (!('styleTags' in data) || (data.styleTags is string && data.styleTags.size() <= 200)) &&
+             (!('instrumentalOnly' in data) || data.instrumentalOnly is bool) &&
              data.coverArtKey in ['obsidian', 'valkyrie', 'forge'] &&
              data.audioFormat is string && data.audioFormat.size() >= 1 && data.audioFormat.size() <= 50 &&
              data.visibility in ['PUBLIC', 'PRIVATE'] &&
@@ -217,7 +220,8 @@ service cloud.firestore {
                          'neuralAlgorithm', 'musicalKey', 'bpm', 'durationSeconds', 'rootMidiNote',
                          'brassIntensity', 'choirPadDepth', 'subBassWeight', 'distortionDrive',
                          'scaleIntervals', 'chordProgression', 'drumKickPattern', 'drumSnarePattern',
-                         'drumHatPattern', 'melodyNotes', 'arpNotes', 'neuralSummary', 'coverArtKey',
+                         'drumHatPattern', 'melodyNotes', 'arpNotes', 'neuralSummary',
+                         'lyrics', 'styleTags', 'instrumentalOnly', 'coverArtKey',
                          'audioFormat', 'visibility', 'exportStatus', 'playCount', 'shareCount',
                          'exportCount', 'youtubeShares', 'spotifyShares', 'createdAt', 'updatedAt'
                        ]) &&

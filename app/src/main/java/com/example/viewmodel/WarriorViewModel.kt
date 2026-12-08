@@ -73,7 +73,12 @@ data class AnalyticsSummary(
 )
 
 data class ForgeFormState(
+  val isCustomMode: Boolean = false,
   val prompt: String = "Armored paladins marching across burning obsidian cliffs at dawn",
+  val customTitle: String = "",
+  val customLyrics: String = "",
+  val styleTags: String = "orchestral war drums, heroic brass, angelic choir, dark cinematic",
+  val instrumentalOnly: Boolean = false,
   val genre: String = "Orchestral War Drums",
   val neuralAlgorithm: String = "Transformer-Harmony v4",
   val targetBpm: Int = 138,
@@ -102,6 +107,9 @@ class WarriorViewModel(
 
   private val _composeState = MutableStateFlow<ComposeUiState>(ComposeUiState.Idle)
   val composeState: StateFlow<ComposeUiState> = _composeState.asStateFlow()
+
+  private val _lyricsGenLoading = MutableStateFlow(false)
+  val lyricsGenLoading: StateFlow<Boolean> = _lyricsGenLoading.asStateFlow()
 
   private val _recommendationState =
     MutableStateFlow<RecommendationUiState>(RecommendationUiState.Idle)
@@ -232,6 +240,7 @@ class WarriorViewModel(
       _forgeForm.value.copy(
         prompt = "${rec.title}: ${rec.promptSeed}",
         genre = rec.genre,
+        styleTags = "${rec.genre.lowercase()}, ${rec.musicalKey.lowercase()}, ${rec.recommendedBpm} bpm",
         neuralAlgorithm = rec.neuralAlgorithm,
         targetBpm = rec.recommendedBpm,
         brassIntensity = rec.intensity.toFloat().coerceIn(0.2f, 1.0f),
@@ -239,12 +248,67 @@ class WarriorViewModel(
     _statusBanner.value = "Loaded \"${rec.title}\" into Forge."
   }
 
+  fun remixTrackInForge(track: BattleTrack) {
+    _forgeForm.value =
+      _forgeForm.value.copy(
+        isCustomMode = true,
+        prompt = track.subtitle.ifBlank { track.warCryTagline.ifBlank { track.title } },
+        customTitle = "${track.title} (Remix)",
+        customLyrics = track.lyrics,
+        styleTags = track.styleTags.ifBlank { track.genre.lowercase() },
+        instrumentalOnly = track.instrumentalOnly,
+        genre = track.genre,
+        neuralAlgorithm = track.neuralAlgorithm,
+        targetBpm = track.bpm.toInt().coerceIn(80, 175),
+        brassIntensity = track.brassIntensity.toFloat().coerceIn(0.1f, 1.0f),
+        choirDepth = track.choirPadDepth.toFloat().coerceIn(0.1f, 1.0f),
+        subBassWeight = track.subBassWeight.toFloat().coerceIn(0.1f, 1.0f),
+        isPublicVisibility = track.visibility == "PUBLIC",
+      )
+    _composeState.value = ComposeUiState.Idle
+    _selectedTrack.value = null
+    _statusBanner.value = "Loaded \"${track.title}\" into Custom Remix Studio."
+  }
+
+  fun generateLyricsForForge() {
+    val form = _forgeForm.value
+    val seed = form.prompt.trim().ifBlank { form.customTitle.trim() }.ifBlank { "Redeemed warrior rising in golden armor" }
+    if (_lyricsGenLoading.value) return
+
+    viewModelScope.launch {
+      _lyricsGenLoading.value = true
+      val res = composerService.generateSongLyrics(
+        prompt = seed,
+        genre = form.genre,
+        styleTags = form.styleTags,
+      )
+      _lyricsGenLoading.value = false
+      res.fold(
+        onSuccess = { generatedLyrics ->
+          _forgeForm.value =
+            _forgeForm.value.copy(
+              isCustomMode = true,
+              instrumentalOnly = false,
+              customLyrics = generatedLyrics,
+            )
+          _statusBanner.value = "AI crafted structured lyrics for your track!"
+        },
+        onFailure = { err ->
+          _composeState.value =
+            ComposeUiState.Error(err.localizedMessage ?: "Failed to generate AI lyrics.")
+        },
+      )
+    }
+  }
+
   fun composeBattleSoundtrack() {
     val form = _forgeForm.value
-    if (form.prompt.isBlank()) {
-      _composeState.value = ComposeUiState.Error("Enter a battle scene or theme prompt first.")
+    if (form.prompt.isBlank() && (!form.isCustomMode || form.customLyrics.isBlank())) {
+      _composeState.value = ComposeUiState.Error("Describe your song prompt or add lyrics first.")
       return
     }
+    val effectivePrompt =
+      form.prompt.trim().ifBlank { "Compose a song around these lyrics and mood" }
     val profile = (userProfileState.value as? UiState.Success)?.data
     val authorName =
       profile?.displayName
@@ -258,7 +322,11 @@ class WarriorViewModel(
         composerService.composeBattleTrack(
           userId = currentUserId,
           authorName = authorName,
-          prompt = form.prompt.trim(),
+          prompt = effectivePrompt,
+          customTitle = if (form.isCustomMode) form.customTitle else "",
+          customLyrics = if (form.isCustomMode) form.customLyrics else "",
+          styleTags = form.styleTags,
+          instrumentalOnly = form.instrumentalOnly,
           genre = form.genre,
           neuralAlgorithm = form.neuralAlgorithm,
           targetBpm = form.targetBpm,
@@ -320,6 +388,10 @@ class WarriorViewModel(
     if (!wasPlayingThis) {
       viewModelScope.launch { repository.recordTrackPlay(track) }
     }
+  }
+
+  fun seekPlayback(fraction: Float) {
+    audioEngine.seekTo(fraction)
   }
 
   fun stopAudio() {

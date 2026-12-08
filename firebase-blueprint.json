@@ -164,6 +164,18 @@
           "type": "string",
           "description": "AI composition notes."
         },
+        "lyrics": {
+          "type": "string",
+          "description": "Suno-style structured lyrics or instrumental cues."
+        },
+        "styleTags": {
+          "type": "string",
+          "description": "Comma-separated music production style tags."
+        },
+        "instrumentalOnly": {
+          "type": "boolean",
+          "description": "True when track omits vocal choir formants."
+        },
         "coverArtKey": {
           "type": "string",
           "enum": ["obsidian", "valkyrie", "forge"],
