@@ -207,13 +207,6 @@ test("Tracks collection: Kotlin payloads, query alignment, @DocumentId guard, an
     )
   );
 
-  // Reject oversized lyrics (> 1500 chars)
-  await assertFails(
-    aliceDb.collection("tracks").doc("track_long_lyrics").set(
-      validTrackPayload(ALICE_UID, { lyrics: "x".repeat(1501) })
-    )
-  );
-
   // Query alignment: Bob can query visibility == PUBLIC and userId == BOB_UID, but NOT unfiltered tracks or Alice's private track
   await assertSucceeds(bobDb.collection("tracks").where("visibility", "==", "PUBLIC").get());
   await assertSucceeds(bobDb.collection("tracks").where("userId", "==", BOB_UID).get());

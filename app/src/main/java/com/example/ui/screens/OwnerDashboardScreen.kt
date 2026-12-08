@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
@@ -82,9 +85,7 @@ fun OwnerDashboardScreen(
   contentPadding: PaddingValues,
 ) {
   val context = LocalContext.current
-  val context = LocalContext.current
   val currentProfile = (currentProfileState as? UiState.Success)?.data
-  var debugTokenCopied by remember { mutableStateOf(false) }
   var debugTokenCopied by remember { mutableStateOf(false) }
 
   LazyColumn(
@@ -271,63 +272,18 @@ fun OwnerDashboardScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (debugTokenCopied) "Copied Device Debug Token" else "Copy Device Debug Token")
               }
-            }
-          }
-        }
-      }
-    }
-
-    if (BuildConfig.DEBUG) {
-      val debugSecret = getDeviceAppCheckDebugSecret(context)
-      item {
-        Surface(
-          color = ForgedSurfaceElevated,
-          shape = RoundedCornerShape(14.dp),
-          modifier =
-            Modifier.fillMaxWidth()
-              .border(1.dp, AzureRune.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-              .testTag("owner_appcheck_debug_card"),
-        ) {
-          Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Icon(Icons.Filled.Shield, contentDescription = null, tint = AzureRune, modifier = Modifier.size(20.dp))
-              Text(
-                text = "Debug APK • App Check Device Token",
-                style = MaterialTheme.typography.titleMedium,
-                color = AzureRune,
-              )
-            }
-            Text(
-              text =
-                "Physical-device debug APKs use an auto-generated debug secret. Register this token in Firebase Console -> App Check -> Apps -> Manage debug tokens to unlock cloud AI & DB on this phone.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (debugSecret != null) {
-              Text(
-                text = debugSecret,
-                style = MonoMetricStyle,
-                color = BurnishedGold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
               OutlinedButton(
                 onClick = {
-                  val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                  clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugSecret))
-                  debugTokenCopied = true
+                  val url = "https://console.firebase.google.com/project/gen-lang-client-0101236706/appcheck/apps"
+                  runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                  }
                 },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_copy_debug_token_button"),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("owner_open_appcheck_console_button"),
               ) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (debugTokenCopied) "Copied Device Debug Token" else "Copy Device Debug Token")
+                Text("Open Firebase App Check Console")
               }
             }
           }

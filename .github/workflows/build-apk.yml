@@ -26,14 +26,14 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-            - name: Ensure google-services.json in app module
+      - name: Ensure google-services.json in app module
         run: |
           if [ ! -f google-services.json ]; then
             echo "ERROR: google-services.json missing in repo root"; exit 1
           fi
           cp -f google-services.json app/google-services.json
 
-- name: Create debug keystore (only if not committed)
+      - name: Create debug keystore (only if not committed)
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
