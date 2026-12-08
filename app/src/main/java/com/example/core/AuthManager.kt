@@ -40,6 +40,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -117,9 +118,12 @@ fun GoogleSignInButton(
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   var isLoading by remember { mutableStateOf(false) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
 
+  androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
   Button(
     onClick = {
+      errorMessage = null
       isLoading = true
       onGoogleSignInClicked(
         context = context,
@@ -130,10 +134,14 @@ fun GoogleSignInButton(
         },
         onAuthError = { msg ->
           isLoading = false
+          errorMessage = msg
           onAuthError(msg)
         },
         scope = scope,
-        onAuthCancelled = { isLoading = false },
+        onAuthCancelled = {
+          isLoading = false
+          errorMessage = "Sign-in was cancelled."
+        },
       )
     },
     enabled = !isLoading,
@@ -158,6 +166,16 @@ fun GoogleSignInButton(
         style = MaterialTheme.typography.titleMedium,
       )
     }
+  }
+  if (!errorMessage.isNullOrBlank()) {
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(
+      text = errorMessage!!,
+      color = MaterialTheme.colorScheme.error,
+      style = MaterialTheme.typography.bodySmall,
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
   }
 }
 
@@ -198,9 +216,12 @@ fun onGoogleSignInClicked(
     } catch (e: GetCredentialCancellationException) {
       Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
       onAuthCancelled()
+    } catch (e: FirebaseAuthException) {
+      Log.e("Auth", "Firebase sign-in failed: ${e.errorCode}", e)
+      onAuthError("Sign-in failed [${e.errorCode}]: ${e.message}")
     } catch (e: Exception) {
-      Log.e("Auth", "Google Sign-In failed", e)
-      onAuthError(e.localizedMessage ?: "Sign in failed")
+      Log.e("Auth", "Google Sign-In failed: ${e.javaClass.simpleName}: ${e.message}", e)
+      onAuthError("${e.javaClass.simpleName}: ${e.localizedMessage ?: e.message ?: "Sign in failed"}")
     }
   }
 }
