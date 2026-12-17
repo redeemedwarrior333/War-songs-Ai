@@ -68,6 +68,7 @@ import com.example.audio.SocialPlatform
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
 import com.example.core.signOut
+import com.example.data.LyriaMusicService
 import com.example.data.NeuralComposerService
 import com.example.data.WarriorRepository
 import com.example.ui.components.NowPlayingBar
@@ -185,6 +186,7 @@ fun AppNavigation() {
                 WarriorViewModel(
                   repository = WarriorRepository(db),
                   composerService = NeuralComposerService(),
+                  lyriaService = LyriaMusicService(app),
                   audioEngine = BattleAudioEngine(),
                   currentUserId = uid,
                 )
