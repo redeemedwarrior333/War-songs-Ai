@@ -10,6 +10,7 @@ import com.example.audio.BattleAudioEngine
 import com.example.audio.PlaybackState
 import com.example.audio.SocialPlatform
 import com.example.audio.SocialShareHelper
+import com.example.data.LyriaMusicService
 import com.example.data.NeuralComposerService
 import com.example.data.WarriorRepository
 import com.example.model.AiRecommendation
@@ -25,6 +26,7 @@ import com.example.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +82,7 @@ data class ForgeFormState(
   val customLyrics: String = "",
   val styleTags: String = "orchestral war drums, heroic brass, angelic choir, dark cinematic",
   val instrumentalOnly: Boolean = false,
+  val useStudioEngine: Boolean = true,
   val genre: String = "Orchestral War Drums",
   val neuralAlgorithm: String = "Transformer-Harmony v4",
   val targetBpm: Int = 138,
@@ -93,6 +96,7 @@ data class ForgeFormState(
 class WarriorViewModel(
   private val repository: WarriorRepository,
   private val composerService: NeuralComposerService,
+  private val lyriaService: LyriaMusicService,
   private val audioEngine: BattleAudioEngine,
   val currentUserId: String,
 ) : ViewModel() {
@@ -354,7 +358,7 @@ class WarriorViewModel(
     val audioFormatLabel = profile?.tierEnum()?.audioQualityLabel ?: "WAV 44.1kHz 16-bit"
 
     viewModelScope.launch {
-      _composeState.value = ComposeUiState.Composing("1/2 • Streaming Gemini 4 lyrics & neural score...")
+      _composeState.value = ComposeUiState.Composing("1/3 • Streaming Gemini 4 lyrics & neural score...")
       val composedResult =
         composerService.composeBattleTrack(
           userId = currentUserId,
@@ -377,13 +381,30 @@ class WarriorViewModel(
 
       composedResult.fold(
         onSuccess = { generated ->
-          _composeState.value = ComposeUiState.Composing("2/2 • Syncing 4-stem score to Cloud Vault...")
+          _composeState.value = ComposeUiState.Composing("2/3 • Syncing 4-stem score to Cloud Vault...")
           val saveResult = repository.saveComposedTrack(generated)
           saveResult.fold(
             onSuccess = { savedTrack ->
               _forgeForm.value = _forgeForm.value.copy(extendSourceTitle = "")
+              var studioFile: File? = null
+              if (form.useStudioEngine && lyriaService.isStudioEngineAvailable) {
+                _composeState.value =
+                  ComposeUiState.Composing("3/3 • Studio Vocal Engine: singing & mastering your anthem...")
+                lyriaService
+                  .generateStudioAudio(savedTrack, fullSong = true)
+                  .onSuccess { result -> studioFile = result.audioFile }
+                  .onFailure { err ->
+                    Log.w(TAG, "Studio engine unavailable, using built-in synth: " + err.message)
+                  }
+              }
+              audioEngine.configureNeuralAudio(studioFile)
               _composeState.value = ComposeUiState.Success(savedTrack)
-              _statusBanner.value = "\"${savedTrack.title}\" forged & ready in stereo!"
+              _statusBanner.value =
+                if (studioFile != null) {
+                  "\"${savedTrack.title}\" forged with Suno-caliber studio vocals & full mix!"
+                } else {
+                  "\"${savedTrack.title}\" forged & ready in stereo!"
+                }
               audioEngine.resetStems()
               playOrToggleTrack(savedTrack)
             },
@@ -423,6 +444,7 @@ class WarriorViewModel(
   }
 
   fun playOrToggleTrack(track: BattleTrack) {
+    audioEngine.configureNeuralAudio(lyriaService.cachedAudioFor(track.id))
     val wasPlayingThis =
       playbackState.value.activeTrackId == track.id && playbackState.value.isPlaying
     audioEngine.togglePlay(track)
@@ -453,7 +475,8 @@ class WarriorViewModel(
 
   fun shareToSocialPlatform(context: Context, track: BattleTrack, platform: SocialPlatform) {
     viewModelScope.launch {
-      _statusBanner.value = "Rendering master WAV for ${platform.label}..."
+      audioEngine.configureNeuralAudio(lyriaService.cachedAudioFor(track.id))
+      _statusBanner.value = "Rendering master audio for ${platform.label}..."
       val shareResult = SocialShareHelper.shareTrackToPlatform(context, audioEngine, track, platform)
       shareResult.fold(
         onSuccess = {
@@ -479,6 +502,7 @@ class WarriorViewModel(
     val profile = (userProfileState.value as? UiState.Success)?.data
     viewModelScope.launch {
       try {
+        audioEngine.configureNeuralAudio(lyriaService.cachedAudioFor(track.id))
         _statusBanner.value = "Mastering ${format.label}..."
         val bytes = audioEngine.exportTrackWavBytes(track, format)
         withContext(Dispatchers.IO) {
@@ -512,6 +536,7 @@ class WarriorViewModel(
     val profile = (userProfileState.value as? UiState.Success)?.data
     viewModelScope.launch {
       try {
+        audioEngine.configureNeuralAudio(lyriaService.cachedAudioFor(track.id))
         val (_, sizeKb) = audioEngine.exportTrackToWavFile(context, track, format)
         val res = repository.createExportJob(track, format, sizeKb, profile)
         res.fold(
