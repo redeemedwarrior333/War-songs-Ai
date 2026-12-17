@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.util.Log
 import com.example.model.BattleTrack
 import com.example.model.ExportFormat
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +96,9 @@ class BattleAudioEngine {
   private var playbackJob: Job? = null
   private var currentAudioTrack: AudioTrack? = null
   private var cachedPack: RenderedStemPack? = null
+  private var neuralMediaPlayer: MediaPlayer? = null
+
+  @Volatile private var neuralAudioFile: File? = null
 
   @Volatile private var pendingSeekFraction: Float? = null
   @Volatile private var activeStemMix: StemMixState = StemMixState()
@@ -142,6 +147,10 @@ class BattleAudioEngine {
   }
 
   fun playTrack(track: BattleTrack) {
+    neuralAudioFile?.let { file ->
+      playNeuralAudio(track, file)
+      return
+    }
     stopInternal()
     pendingSeekFraction = null
     val initialDurationMs = track.durationSeconds.coerceIn(16L, 60L) * 1000L
@@ -301,6 +310,90 @@ class BattleAudioEngine {
       }
   }
 
+  /** Studio Vocal Engine: play Lyria-generated audio instead of the built-in synth. */
+  fun configureNeuralAudio(file: File?) {
+    neuralAudioFile = file?.takeIf { it.exists() }
+  }
+
+  private fun configuredNeuralAudioFor(track: BattleTrack): File? =
+    neuralAudioFile?.takeIf { track.id.isNotBlank() && it.nameWithoutExtension.endsWith(track.id) }
+
+  private fun playNeuralAudio(track: BattleTrack, file: File) {
+    stopInternal()
+    pendingSeekFraction = null
+    _playbackState.value =
+      PlaybackState(
+        activeTrackId = track.id,
+        activeTrackTitle = track.title,
+        isPlaying = true,
+        durationMs = track.durationSeconds.coerceIn(16L, 60L) * 1000L,
+        waveformPeaks = buildPreviewWaveform(track),
+        stemMix = activeStemMix,
+      )
+
+    playbackJob =
+      scope.launch {
+        try {
+          val player =
+            MediaPlayer().apply {
+              setAudioAttributes(
+                AudioAttributes.Builder()
+                  .setUsage(AudioAttributes.USAGE_MEDIA)
+                  .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                  .build()
+              )
+              setDataSource(file.absolutePath)
+              prepare()
+            }
+          neuralMediaPlayer = player
+          val durationMs = player.duration.toLong().coerceAtLeast(1000L)
+          player.setOnCompletionListener {
+            _playbackState.value =
+              _playbackState.value.copy(isPlaying = false, progress = 1f, positionMs = durationMs)
+          }
+          player.start()
+          _playbackState.value = _playbackState.value.copy(durationMs = durationMs)
+
+          while (isActive) {
+            pendingSeekFraction?.let { frac ->
+              pendingSeekFraction = null
+              player.seekTo((frac * durationMs).toLong().coerceIn(0L, (durationMs - 1).coerceAtLeast(0L)))
+            }
+            val posMs = player.currentPosition.toLong()
+            _playbackState.value =
+              _playbackState.value.copy(
+                isPlaying = player.isPlaying,
+                positionMs = posMs,
+                progress = (posMs.toFloat() / durationMs).coerceIn(0f, 1f),
+              )
+            if (!player.isPlaying && posMs >= durationMs - 250L) break
+            delay(200)
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.e(TAG, "Neural audio playback failed", e)
+          _playbackState.value =
+            _playbackState.value.copy(
+              isPlaying = false,
+              errorMessage = e.localizedMessage ?: "Studio audio playback failed",
+            )
+        } finally {
+          releaseNeuralPlayer()
+        }
+      }
+  }
+
+  private fun releaseNeuralPlayer() {
+    try {
+      neuralMediaPlayer?.release()
+    } catch (e: Exception) {
+      Log.w(TAG, "Error releasing MediaPlayer: " + e.message)
+    } finally {
+      neuralMediaPlayer = null
+    }
+  }
+
   fun pausePlayback() {
     stopInternal()
     _playbackState.value =
@@ -319,6 +412,7 @@ class BattleAudioEngine {
     playbackJob?.cancel()
     playbackJob = null
     releaseAudioTrack()
+    releaseNeuralPlayer()
   }
 
   private fun releaseAudioTrack() {
@@ -348,6 +442,14 @@ class BattleAudioEngine {
     format: ExportFormat,
   ): Pair<File, Long> =
     withContext(Dispatchers.IO) {
+      // Studio Vocal Engine: export the actual generated audio when available.
+      configuredNeuralAudioFor(track)?.let { neural ->
+        val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
+        val copy = File(exportsDir, neural.name)
+        neural.copyTo(copy, overwrite = true)
+        val sizeKb = max(1L, copy.length() / 1024L)
+        return@withContext copy to sizeKb
+      }
       val sampleRate =
         when (format) {
           ExportFormat.WAV_16_44 -> SAMPLE_RATE_STANDARD
@@ -367,12 +469,16 @@ class BattleAudioEngine {
     }
 
   suspend fun exportTrackWavBytes(track: BattleTrack, format: ExportFormat): ByteArray =
-    withContext(Dispatchers.Default) {
+    withContext(Dispatchers.IO) {
+      // Studio Vocal Engine: share the actual generated audio when available.
+      configuredNeuralAudioFor(track)?.let { neural -> return@withContext neural.readBytes() }
+      withContext(Dispatchers.Default) {
       val sampleRate =
         if (format == ExportFormat.WAV_16_44) SAMPLE_RATE_STANDARD else SAMPLE_RATE_MASTER
       val pack = synthesizeBattleStems(track, sampleRate)
       val mixed = mergeStemPack(pack, activeStemMix)
       buildStereoWavByteArray(mixed, sampleRate)
+      }
     }
 
   private fun mergeStemPack(pack: RenderedStemPack, mix: StemMixState): ShortArray {
