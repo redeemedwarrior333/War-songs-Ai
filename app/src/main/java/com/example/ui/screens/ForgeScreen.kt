@@ -505,6 +505,26 @@ fun ForgeScreen(
             )
           }
 
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(text = "Studio Vocal Engine", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = if (form.useStudioEngine) "Suno-caliber AI vocals & instruments (Lyria 3)" else "Built-in synth engine (free)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = form.useStudioEngine,
+              onCheckedChange = { on -> onUpdateForm { it.copy(useStudioEngine = on) } },
+              modifier = Modifier.testTag("forge_studio_engine_switch"),
+            )
+          }
+
           // Collapsible Mastering & Neural Mix Console (keeps Forge compact & clean!)
           Surface(
             onClick = { showMixControls = !showMixControls },
