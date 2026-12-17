@@ -69,8 +69,7 @@ class LyriaMusicService(private val appContext: Context) {
     if (track.instrumentalOnly) {
       append("Instrumental only, no vocals. ")
     } else if (track.lyrics.isNotBlank()) {
-      append("Sing these lyrics with powerful anthemic vocals:
-")
+      append("Sing these lyrics with powerful anthemic vocals:\n")
       append(track.lyrics.take(1500))
     }
     append(" Studio-quality mix, wide stereo image, radio-ready mastering.")
