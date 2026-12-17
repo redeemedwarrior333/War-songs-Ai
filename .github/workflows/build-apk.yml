@@ -84,6 +84,9 @@ jobs:
           grep -E "^[^ ]*(error|Error|FAILURE|Caused by)" build-log.txt | head -40 | while IFS= read -r line; do
             echo "::error::$line"
           done
+          grep -E "^e: " build-log.txt | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: Upload build log
         if: always()
