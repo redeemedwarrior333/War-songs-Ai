@@ -26,21 +26,28 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Restore google-services.json if AI Studio wiped it
+        run: |
+          if [ ! -f google-services.json ] && [ -f .github/firebase/google-services.json ]; then
+            cp .github/firebase/google-services.json google-services.json
+            echo "::warning::google-services.json was missing from repo root; restored from .github/firebase backup (AI Studio sync). Please re-commit it to keep the repo consistent."
+          fi
+
       - name: Ensure google-services.json in app module
         run: |
           if [ ! -f google-services.json ]; then
-            echo "ERROR: google-services.json missing in repo root"; exit 1
+            echo "ERROR: google-services.json missing in repo root and no backup in .github/firebase"; exit 1
           fi
           cp -f google-services.json app/google-services.json
 
       - name: Create debug keystore (only if not committed)
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 \
-              -validity 10000 \
+            keytool -genkeypair -v \\
+              -keystore debug.keystore \\
+              -storepass android -keypass android \\
+              -alias androiddebugkey -keyalg RSA -keysize 2048 \\
+              -validity 10000 \\
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
