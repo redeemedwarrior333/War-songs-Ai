@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,10 +45,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,15 +65,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.AudioStem
 import com.example.audio.PlaybackState
 import com.example.audio.SocialPlatform
 import com.example.model.BattleTrack
 import com.example.model.ExportFormat
 import com.example.ui.theme.AzureRune
 import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.DeckGradientTop
+import com.example.ui.theme.EmberCrimson
 import com.example.ui.theme.EmeraldShield
 import com.example.ui.theme.ForgedSurface
 import com.example.ui.theme.ForgedSurfaceElevated
+import com.example.ui.theme.InstagramRose
+import com.example.ui.theme.IvoryText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SpotifyGreen
@@ -109,7 +116,7 @@ fun SocialShareRow(
     PlatformShareChip(
       label = "Instagram",
       count = null,
-      accent = Color(0xFFE1306C),
+      accent = InstagramRose,
       icon = Icons.Filled.Public,
       testTag = "share_instagram_${track.id}",
       onClick = { onSharePlatform(SocialPlatform.INSTAGRAM) },
@@ -163,6 +170,20 @@ private fun PlatformShareChip(
   }
 }
 
+private fun sectionMatchesLine(currentSection: String, line: String): Boolean {
+  val normLine = line.trim().uppercase()
+  if (!normLine.startsWith("[")) return false
+  return when (currentSection.uppercase()) {
+    "INTRO" -> "INTRO" in normLine
+    "VERSE" -> "VERSE" in normLine
+    "PRE-DROP BUILD" -> "PRE-CHORUS" in normLine || "BUILD" in normLine
+    "CHORUS DROP" -> "CHORUS" in normLine || "DROP" in normLine
+    "BRIDGE" -> "BRIDGE" in normLine
+    "OUTRO" -> "OUTRO" in normLine
+    else -> false
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TrackDetailSheet(
@@ -171,7 +192,10 @@ fun TrackDetailSheet(
   onDismiss: () -> Unit,
   onTogglePlay: () -> Unit,
   onSeekTo: (Float) -> Unit,
+  onToggleStem: (AudioStem) -> Unit,
+  onResetStems: () -> Unit,
   onRemixTrack: (BattleTrack) -> Unit,
+  onExtendTrack: (BattleTrack) -> Unit,
   onSharePlatform: (SocialPlatform) -> Unit,
   onSaveWav: (ExportFormat) -> Unit,
   onArchiveToVault: (ExportFormat) -> Unit,
@@ -181,8 +205,13 @@ fun TrackDetailSheet(
   val isThisTrackActive = playbackState.activeTrackId == track.id
   val isThisPlaying = isThisTrackActive && playbackState.isPlaying
   val progress = if (isThisTrackActive) playbackState.progress.coerceIn(0f, 1f) else 0f
-  val totalDurMs = if (isThisTrackActive && playbackState.durationMs > 0L) playbackState.durationMs else track.durationSeconds * 1000L
+  val totalDurMs =
+    if (isThisTrackActive && playbackState.durationMs > 0L) playbackState.durationMs
+    else track.durationSeconds * 1000L
   val posMs = if (isThisTrackActive) playbackState.positionMs else 0L
+  val activeStems = playbackState.stemMix
+  val anyStemMuted =
+    !activeStems.drums || !activeStems.bass || !activeStems.choir || !activeStems.lead
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -198,29 +227,29 @@ fun TrackDetailSheet(
           .padding(bottom = 32.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Suno-style Song Header + Cover Art
+      // Suno-style Song Header + Glowing Artwork
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Box(
           modifier =
-            Modifier.size(84.dp)
-              .clip(RoundedCornerShape(16.dp))
+            Modifier.size(88.dp)
+              .clip(RoundedCornerShape(18.dp))
               .border(
-                1.5.dp,
+                2.dp,
                 if (isThisPlaying) BurnishedGold else SubtleOutline,
-                RoundedCornerShape(16.dp),
+                RoundedCornerShape(18.dp),
               ),
         ) {
           Image(
             painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
             contentDescription = track.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxWidth().height(84.dp),
+            modifier = Modifier.fillMaxWidth().height(88.dp),
           )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
           Text(
             text = track.title,
             style = MaterialTheme.typography.headlineMedium,
@@ -231,7 +260,10 @@ fun TrackDetailSheet(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
             Surface(color = AzureRune.copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp)) {
               Text(
                 text = if (isThisTrackActive) playbackState.currentSection else "${track.bpm} BPM • ${track.musicalKey}",
@@ -253,18 +285,32 @@ fun TrackDetailSheet(
       }
 
       if (track.styleTags.isNotBlank()) {
-        Text(
-          text = track.styleTags,
-          style = MaterialTheme.typography.labelMedium,
-          color = BurnishedGold.copy(alpha = 0.85f),
-        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          track.styleTags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(6).forEach { tag ->
+            Surface(
+              color = BurnishedGold.copy(alpha = 0.12f),
+              shape = RoundedCornerShape(8.dp),
+              border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.35f)),
+            ) {
+              Text(
+                text = tag,
+                style = MaterialTheme.typography.labelSmall,
+                color = BurnishedGold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
       }
 
-      // Studio Player Deck: 24-bar Spectrum + Seek Slider + Transport
+      // Suno Studio Player Deck: Interactive 64-Bar Waveform Scrubber + Live Spectrum + Transport
       Surface(
         color = ForgedSurfaceElevated,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, SubtleOutline),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, if (isThisPlaying) BurnishedGold.copy(alpha = 0.55f) else SubtleOutline),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(
@@ -272,43 +318,39 @@ fun TrackDetailSheet(
             Modifier.fillMaxWidth()
               .background(
                 Brush.verticalGradient(
-                  listOf(Color(0xFF211A30), ForgedSurfaceElevated),
+                  listOf(DeckGradientTop, ForgedSurfaceElevated),
                 )
               )
               .padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+          // Real rendered PCM amplitude waveform — tap or drag anywhere to seek!
+          WaveformScrubber(
+            peaks = playbackState.waveformPeaks,
+            progress = progress,
+            onSeek = { frac ->
+              if (!isThisTrackActive) onTogglePlay()
+              onSeekTo(frac)
+            },
+            modifier = Modifier.fillMaxWidth().height(54.dp).testTag("detail_waveform_scrubber"),
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(text = formatDurationMs(posMs), style = MonoMetricStyle, color = BurnishedGold)
+            Text(text = "${track.bpm} BPM • ${track.musicalKey}", style = MonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text = formatDurationMs(totalDurMs), style = MonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+
           SpectrumVisualizer(
             bands =
               if (isThisTrackActive) playbackState.spectrumBands
-              else List(PlaybackState.BAND_COUNT) { 0.22f },
+              else List(PlaybackState.BAND_COUNT) { 0.18f },
             isPlaying = isThisPlaying,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().height(34.dp),
           )
-
-          Column {
-            Slider(
-              value = progress,
-              onValueChange = { frac ->
-                if (!isThisTrackActive) onTogglePlay()
-                onSeekTo(frac)
-              },
-              colors =
-                SliderDefaults.colors(
-                  thumbColor = BurnishedGold,
-                  activeTrackColor = BurnishedGold,
-                  inactiveTrackColor = SubtleOutline,
-                ),
-            )
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(text = formatDurationMs(posMs), style = MonoMetricStyle, color = BurnishedGold)
-              Text(text = "${track.bpm} BPM • ${track.musicalKey}", style = MonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              Text(text = formatDurationMs(totalDurMs), style = MonoMetricStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-          }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -330,14 +372,14 @@ fun TrackDetailSheet(
               onClick = onTogglePlay,
               color = BurnishedGold,
               shape = CircleShape,
-              modifier = Modifier.size(58.dp).testTag("detail_play_button"),
+              modifier = Modifier.size(60.dp).testTag("detail_play_button"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = if (isThisPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                   contentDescription = if (isThisPlaying) "Pause" else "Play",
                   tint = ObsidianVoid,
-                  modifier = Modifier.size(30.dp),
+                  modifier = Modifier.size(32.dp),
                 )
               }
             }
@@ -354,19 +396,93 @@ fun TrackDetailSheet(
             }
           }
 
-          OutlinedButton(
-            onClick = { onRemixTrack(track) },
-            border = BorderStroke(1.dp, AzureRune.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("detail_remix_button"),
+          // Live 4-Stem Interactive Mixer (Drums, Sub Bass, Choir, Brass & Lead)
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(Icons.Filled.Tune, contentDescription = null, tint = AzureRune, modifier = Modifier.size(16.dp))
+                Text("Live 4-Stem Studio Mixer", style = MaterialTheme.typography.labelLarge, color = AzureRune)
+              }
+              if (anyStemMuted) {
+                Surface(
+                  onClick = onResetStems,
+                  color = BurnishedGold.copy(alpha = 0.16f),
+                  shape = RoundedCornerShape(8.dp),
+                  modifier = Modifier.minimumInteractiveComponentSize().testTag("stem_reset_all"),
+                ) {
+                  Text(
+                    text = "Unmute All",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BurnishedGold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  )
+                }
+              }
+            }
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              val stemStates = listOf(
+                Triple(AudioStem.DRUMS, activeStems.drums, EmberCrimson),
+                Triple(AudioStem.BASS, activeStems.bass, EmeraldShield),
+                Triple(AudioStem.CHOIR, activeStems.choir, AzureRune),
+                Triple(AudioStem.LEAD, activeStems.lead, BurnishedGold),
+              )
+              stemStates.forEach { (stem, enabled, accent) ->
+                FilterChip(
+                  selected = enabled,
+                  onClick = { onToggleStem(stem) },
+                  label = { Text(if (enabled) stem.label else "${stem.label} (Muted)") },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = accent.copy(alpha = 0.22f),
+                      selectedLabelColor = accent,
+                    ),
+                  modifier = Modifier.testTag("stem_toggle_${stem.name.lowercase()}"),
+                )
+              }
+            }
+          }
+
+          // Remix + Extend Pt. II Suno Studio Actions
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = AzureRune, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Remix / Reuse Prompt in Studio", color = AzureRune)
+            OutlinedButton(
+              onClick = { onRemixTrack(track) },
+              border = BorderStroke(1.dp, AzureRune.copy(alpha = 0.55f)),
+              contentPadding = PaddingValues(horizontal = 12.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("detail_remix_button"),
+            ) {
+              Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = AzureRune, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Remix", color = AzureRune)
+            }
+            OutlinedButton(
+              onClick = { onExtendTrack(track) },
+              border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+              contentPadding = PaddingValues(horizontal = 12.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("detail_extend_button"),
+            ) {
+              Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Extend Pt. II", color = BurnishedGold)
+            }
           }
         }
       }
 
-      // Song Lyrics & Arrangement Structure
+      // Live Section-Highlighted Lyrics & Arrangement Structure
       val lyricsText = track.lyrics.ifBlank { track.warCryTagline }
       if (lyricsText.isNotBlank()) {
         Surface(
@@ -380,18 +496,28 @@ fun TrackDetailSheet(
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
-              text = if (track.instrumentalOnly) "Arrangement Cue Sheet" else "Song Lyrics & Structure",
+              text = if (track.instrumentalOnly) "Arrangement Cue Sheet" else "Song Lyrics & Active Section",
               style = MaterialTheme.typography.titleMedium,
               color = BurnishedGold,
             )
+            var activeBlockMatches = false
             lyricsText.lines().forEach { line ->
               val trimmed = line.trim()
               val isSectionTag = trimmed.startsWith("[") && trimmed.endsWith("]")
+              if (isSectionTag) {
+                activeBlockMatches = isThisPlaying && sectionMatchesLine(playbackState.currentSection, trimmed)
+              }
               Text(
-                text = trimmed,
+                text = if (isSectionTag && activeBlockMatches) "▶ $trimmed" else trimmed,
                 style = if (isSectionTag) MonoMetricStyle else MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isSectionTag) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSectionTag) AzureRune else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (isSectionTag || activeBlockMatches) FontWeight.Bold else FontWeight.Normal,
+                color =
+                  when {
+                    isSectionTag && activeBlockMatches -> BurnishedGold
+                    isSectionTag -> AzureRune
+                    activeBlockMatches -> IvoryText
+                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = if (isThisPlaying) 0.72f else 1f)
+                  },
               )
             }
           }
@@ -446,7 +572,7 @@ fun TrackDetailSheet(
         ) {
           Button(
             onClick = { onSaveWav(selectedFormat) },
-            colors = ButtonDefaults.buttonColors(containerColor = EmeraldShield, contentColor = Color(0xFF061A11)),
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldShield, contentColor = MaterialTheme.colorScheme.onPrimary),
             modifier = Modifier.weight(1f).height(48.dp).testTag("detail_export_wav_button"),
           ) {
             Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))

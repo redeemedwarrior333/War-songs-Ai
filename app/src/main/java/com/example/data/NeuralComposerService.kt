@@ -285,6 +285,7 @@ class NeuralComposerService {
     subBassWeight: Float,
     visibility: String,
     audioFormatLabel: String,
+    extendSourceTitle: String = "",
   ): Result<BattleTrack> {
     return try {
       val lyricsGuidance =
@@ -294,7 +295,13 @@ class NeuralComposerService {
           customLyrics.isNotBlank() ->
             "Use and polish the user's provided lyrics closely:\n$customLyrics"
           else ->
-            "Write gripping anthem lyrics with [Intro], [Verse 1], [Chorus], [Bridge], [Drop], [Outro] tags matching the prompt."
+            "Write gripping anthem lyrics with [Intro], [Verse 1], [Pre-Chorus], [Chorus], [Bridge], [Drop], [Outro] tags matching the prompt."
+        }
+      val extendDirective =
+        if (extendSourceTitle.isNotBlank()) {
+          "Continuation Directive: This is a dramatic Part II / Extended Climax of \"$extendSourceTitle\". Escalate the energy, introduce a soaring counter-melody, and continue the lyrical narrative."
+        } else {
+          ""
         }
 
       val systemPrompt =
@@ -306,10 +313,11 @@ class NeuralComposerService {
         Style Tags: "${styleTags.ifBlank { genre }}"
         Primary Genre: $genre
         Instrumental Only: $instrumentalOnly
-        Target BPM: $targetBpm (stay within +/- 6 BPM)
+        Target BPM: $targetBpm (stay within +/- 5 BPM)
         Brass Intensity: $brassIntensity
         Vocal Choir Depth: $choirDepth
         Sub-Bass Weight: $subBassWeight
+        $extendDirective
         $lyricsGuidance
         
         Musical Rules:
@@ -317,7 +325,7 @@ class NeuralComposerService {
         - chordProgression must be 4 integers between 0 and 6 that resolve dramatically (e.g. [0, 5, 3, 4] or [0, 6, 5, 4]).
         - drumKickPattern, drumSnarePattern, drumHatPattern, melodyNotes, and arpNotes MUST each have EXACTLY 16 integers.
         - Make melodyNotes form a singing, memorable heroic hook with natural rhythmic rests (-1) on weak beats.
-        - Make durationSeconds between 30 and 42 so the audio engine builds Intro, Verse, Build, Chorus Drop, Bridge, and Outro.
+        - Make durationSeconds between 32 and 44 so the 4-stem engine renders Intro, Verse, Pre-Drop Build, Chorus Drop, Bridge, Climax, and Outro.
         """.trimIndent()
 
       val jsonText = streamWithFallback(primaryComposerModel, fallbackComposerModel, systemPrompt)

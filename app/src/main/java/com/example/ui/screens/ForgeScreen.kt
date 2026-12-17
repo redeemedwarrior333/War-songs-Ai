@@ -200,7 +200,7 @@ fun ForgeScreen(
               color = BurnishedGold,
             )
             Text(
-              text = "Gemini 4 Neural Audio • Stereo Multi-Section",
+              text = "Suno v4.5 Engine • 4-Stem Stereo Mastering",
               style = MonoMetricStyle,
               color = AzureRune,
             )
@@ -251,30 +251,82 @@ fun ForgeScreen(
             )
           }
         }
+
+        // Quick Mood / Vibe Strip (1-tap inspiration like Suno's front-page pills)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(SURPRISE_PROMPTS) { (presetTitle, presetGenre, presetPrompt) ->
+            val active = form.prompt == presetPrompt
+            FilterChip(
+              selected = active,
+              onClick = {
+                onUpdateForm {
+                  it.copy(
+                    prompt = presetPrompt,
+                    genre = presetGenre,
+                    customTitle = if (it.isCustomMode) presetTitle else it.customTitle,
+                    styleTags = "${presetGenre.lowercase()}, soaring choir, stereo drop",
+                  )
+                }
+              },
+              label = { Text(presetTitle) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = AzureRune.copy(alpha = 0.22f),
+                  selectedLabelColor = AzureRune,
+                ),
+            )
+          }
+        }
+
+        AnimatedVisibility(visible = form.extendSourceTitle.isNotBlank()) {
+          Surface(
+            color = BurnishedGold.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Extending: ${form.extendSourceTitle} (Part II Climax)",
+                style = MaterialTheme.typography.labelLarge,
+                color = BurnishedGold,
+                modifier = Modifier.weight(1f),
+              )
+              AssistChip(
+                onClick = { onUpdateForm { it.copy(extendSourceTitle = "") } },
+                label = { Text("Clear") },
+              )
+            }
+          }
+        }
       }
     }
 
-    // 2. Main Suno-style Create Card
-    item {
-      Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = ForgedSurface),
-        modifier = Modifier.fillMaxWidth().border(1.dp, SubtleOutline, MaterialTheme.shapes.large),
+  // 2. Main Suno-style Create Card
+  item {
+    Card(
+      shape = MaterialTheme.shapes.large,
+      colors = CardDefaults.cardColors(containerColor = ForgedSurface),
+      modifier = Modifier.fillMaxWidth().border(1.dp, SubtleOutline, MaterialTheme.shapes.large),
+    ) {
+      Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Column(
-          modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = if (form.isCustomMode) "Scene & Atmosphere Prompt" else "Song Description",
-              style = MaterialTheme.typography.titleMedium,
-              color = BurnishedGold,
-            )
+          Text(
+            text = if (form.isCustomMode) "Scene & Atmosphere Prompt" else "Song Description",
+            style = MaterialTheme.typography.titleMedium,
+            color = BurnishedGold,
+          )
             AssistChip(
               onClick = {
                 surpriseIndex = (surpriseIndex + 1) % SURPRISE_PROMPTS.size
@@ -551,7 +603,8 @@ fun ForgeScreen(
             }
           }
 
-          val isComposing = composeState is ComposeUiState.Composing
+          val composingState = composeState as? ComposeUiState.Composing
+          val isComposing = composingState != null
           Button(
             onClick = {
               tokenCopied = false
@@ -572,11 +625,19 @@ fun ForgeScreen(
                 strokeWidth = 2.dp,
               )
               Spacer(modifier = Modifier.width(10.dp))
-              Text("Composing Stereo Anthem...", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = composingState?.stageMessage ?: "Composing 4-Stem Master...",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             } else {
               Icon(Icons.Filled.AutoAwesome, contentDescription = null)
               Spacer(modifier = Modifier.width(10.dp))
-              Text("Create Battle Track", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = if (form.extendSourceTitle.isNotBlank()) "Generate Extended Part II" else "Create Battle Track",
+                style = MaterialTheme.typography.titleMedium,
+              )
             }
           }
 

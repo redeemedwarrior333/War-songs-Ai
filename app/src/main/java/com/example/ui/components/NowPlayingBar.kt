@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -50,9 +54,12 @@ import com.example.ui.theme.AzureRune
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.EmberCrimson
 import com.example.ui.theme.ForgedSurfaceElevated
+import com.example.ui.theme.IvoryText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.RadiantAmber
 import com.example.ui.theme.SubtleOutline
+import com.example.ui.theme.UnplayedWaveformDark
 
 fun coverArtDrawableForKey(key: String): Int =
   when (key) {
@@ -87,13 +94,73 @@ fun SpectrumVisualizer(
       drawRoundRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(BurnishedGold, EmberCrimson),
+            colors = listOf(RadiantAmber, BurnishedGold, EmberCrimson),
           ),
         topLeft = Offset(x, y),
         size = Size(barWidth, barHeight),
         cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
       )
     }
+  }
+}
+
+@Composable
+fun WaveformScrubber(
+  peaks: List<Float>,
+  progress: Float,
+  onSeek: (Float) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val clampedProgress = progress.coerceIn(0f, 1f)
+  Canvas(
+    modifier =
+      modifier
+        .pointerInput(Unit) {
+          detectTapGestures { offset ->
+            val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 0.99f)
+            onSeek(frac)
+          }
+        }
+        .pointerInput(Unit) {
+          detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            val frac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 0.99f)
+            onSeek(frac)
+          }
+        },
+  ) {
+    val bars = peaks.ifEmpty { List(48) { 0.3f } }
+    val count = bars.size
+    val gap = 2.5.dp.toPx()
+    val totalGap = gap * (count - 1)
+    val barWidth = ((size.width - totalGap) / count).coerceAtLeast(2f)
+    val playheadX = size.width * clampedProgress
+
+    bars.forEachIndexed { idx, amp ->
+      val h = (size.height * amp.coerceIn(0.16f, 1.0f)).coerceAtLeast(4.dp.toPx())
+      val x = idx * (barWidth + gap)
+      val y = (size.height - h) / 2f
+      val isPlayed = (idx.toFloat() / count.toFloat()) <= clampedProgress
+      drawRoundRect(
+        brush =
+          if (isPlayed) {
+            Brush.verticalGradient(listOf(RadiantAmber, BurnishedGold))
+          } else {
+            Brush.verticalGradient(listOf(SubtleOutline.copy(alpha = 0.85f), UnplayedWaveformDark))
+          },
+        topLeft = Offset(x, y),
+        size = Size(barWidth, h),
+        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+      )
+    }
+
+    // Glowing Suno-style playhead indicator line
+    drawLine(
+      color = IvoryText,
+      start = Offset(playheadX, 0f),
+      end = Offset(playheadX, size.height),
+      strokeWidth = 2.dp.toPx(),
+    )
   }
 }
 
@@ -123,7 +190,7 @@ fun NowPlayingBar(
         .padding(horizontal = 12.dp, vertical = 6.dp)
         .border(
           1.dp,
-          if (playbackState.isPlaying) BurnishedGold.copy(alpha = 0.65f) else SubtleOutline,
+          if (playbackState.isPlaying) BurnishedGold.copy(alpha = 0.72f) else SubtleOutline,
           RoundedCornerShape(18.dp),
         )
         .clickable { onOpenDetail() }
@@ -139,7 +206,10 @@ fun NowPlayingBar(
             painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
             contentDescription = "${track.title} artwork",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
+            modifier =
+              Modifier.size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, BurnishedGold.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
           )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -167,7 +237,7 @@ fun NowPlayingBar(
               )
             }
           }
-          Spacer(modifier = Modifier.height(2.dp))
+          Spacer(modifier = Modifier.height(3.dp))
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

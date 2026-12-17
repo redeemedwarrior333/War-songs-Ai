@@ -42,6 +42,20 @@ enum class ArrangementSection(val label: String) {
   OUTRO("OUTRO"),
 }
 
+enum class AudioStem(val label: String) {
+  DRUMS("Drums"),
+  BASS("Sub Bass"),
+  CHOIR("Choir & Pad"),
+  LEAD("Brass & Lead"),
+}
+
+data class StemMixState(
+  val drums: Boolean = true,
+  val bass: Boolean = true,
+  val choir: Boolean = true,
+  val lead: Boolean = true,
+)
+
 data class PlaybackState(
   val activeTrackId: String? = null,
   val activeTrackTitle: String = "",
@@ -51,24 +65,38 @@ data class PlaybackState(
   val durationMs: Long = 0L,
   val currentStep: Int = 0,
   val currentSection: String = ArrangementSection.INTRO.label,
-  val spectrumBands: List<Float> = List(BAND_COUNT) { 0.12f },
+  val spectrumBands: List<Float> = List(BAND_COUNT) { 0.14f },
+  val waveformPeaks: List<Float> = List(WAVEFORM_COUNT) { 0.25f },
+  val stemMix: StemMixState = StemMixState(),
   val errorMessage: String? = null,
 ) {
   companion object {
     const val BAND_COUNT = 24
+    const val WAVEFORM_COUNT = 64
   }
+}
+
+private class RenderedStemPack(
+  val trackId: String,
+  val drums: ShortArray,
+  val bass: ShortArray,
+  val choir: ShortArray,
+  val lead: ShortArray,
+  val sections: List<ArrangementSection>,
+  val waveformPeaks: List<Float>,
+  val durationMs: Long,
+) {
+  val totalFrames: Int get() = drums.size / 2
 }
 
 class BattleAudioEngine {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var playbackJob: Job? = null
   private var currentAudioTrack: AudioTrack? = null
-  private var cachedTrackId: String? = null
-  private var cachedStereoSamples: ShortArray = ShortArray(0)
-  private var cachedSectionMap: List<ArrangementSection> = emptyList()
-  private var cachedDurationMs: Long = 0L
+  private var cachedPack: RenderedStemPack? = null
 
   @Volatile private var pendingSeekFraction: Float? = null
+  @Volatile private var activeStemMix: StemMixState = StemMixState()
 
   private val _playbackState = MutableStateFlow(PlaybackState())
   val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -80,6 +108,24 @@ class BattleAudioEngine {
     } else {
       playTrack(track)
     }
+  }
+
+  fun toggleStem(stem: AudioStem) {
+    val updated =
+      when (stem) {
+        AudioStem.DRUMS -> activeStemMix.copy(drums = !activeStemMix.drums)
+        AudioStem.BASS -> activeStemMix.copy(bass = !activeStemMix.bass)
+        AudioStem.CHOIR -> activeStemMix.copy(choir = !activeStemMix.choir)
+        AudioStem.LEAD -> activeStemMix.copy(lead = !activeStemMix.lead)
+      }
+    activeStemMix = updated
+    _playbackState.value = _playbackState.value.copy(stemMix = updated)
+  }
+
+  fun resetStems() {
+    val reset = StemMixState()
+    activeStemMix = reset
+    _playbackState.value = _playbackState.value.copy(stemMix = reset)
   }
 
   fun seekTo(fraction: Float) {
@@ -98,7 +144,7 @@ class BattleAudioEngine {
   fun playTrack(track: BattleTrack) {
     stopInternal()
     pendingSeekFraction = null
-    val initialDurationMs = track.durationSeconds.coerceIn(12L, 60L) * 1000L
+    val initialDurationMs = track.durationSeconds.coerceIn(16L, 60L) * 1000L
 
     _playbackState.value =
       PlaybackState(
@@ -110,26 +156,28 @@ class BattleAudioEngine {
         durationMs = initialDurationMs,
         currentStep = 0,
         currentSection = ArrangementSection.INTRO.label,
-        spectrumBands = List(PlaybackState.BAND_COUNT) { 0.22f },
+        spectrumBands = List(PlaybackState.BAND_COUNT) { 0.20f },
+        waveformPeaks =
+          if (cachedPack?.trackId == track.id) cachedPack?.waveformPeaks ?: List(PlaybackState.WAVEFORM_COUNT) { 0.35f }
+          else buildPreviewWaveform(track),
+        stemMix = activeStemMix,
       )
 
     playbackJob =
       scope.launch {
         try {
-          val (stereoSamples, sections) =
-            if (cachedTrackId == track.id && cachedStereoSamples.isNotEmpty()) {
-              cachedStereoSamples to cachedSectionMap
-            } else {
-              val rendered = synthesizeBattleStereoPcm(track, SAMPLE_RATE_STANDARD)
-              cachedTrackId = track.id
-              cachedStereoSamples = rendered.first
-              cachedSectionMap = rendered.second
-              cachedDurationMs = ((rendered.first.size / 2L) * 1000L) / SAMPLE_RATE_STANDARD
-              rendered
-            }
+          val pack =
+            cachedPack?.takeIf { it.trackId == track.id }
+              ?: synthesizeBattleStems(track, SAMPLE_RATE_STANDARD).also { cachedPack = it }
 
-          val totalFrames = stereoSamples.size / 2
-          val durationMs = ((totalFrames.toLong()) * 1000L) / SAMPLE_RATE_STANDARD
+          val totalFrames = pack.totalFrames
+          val durationMs = pack.durationMs
+
+          _playbackState.value =
+            _playbackState.value.copy(
+              durationMs = durationMs,
+              waveformPeaks = pack.waveformPeaks,
+            )
 
           val minBuffer =
             AudioTrack.getMinBufferSize(
@@ -161,8 +209,9 @@ class BattleAudioEngine {
           audioTrack.play()
 
           val chunkFrames = 1024
+          val mixBuffer = ShortArray(chunkFrames * 2)
           var frameOffset = 0
-          var smoothedBands = MutableList(PlaybackState.BAND_COUNT) { 0.14f }
+          val smoothedBands = MutableList(PlaybackState.BAND_COUNT) { 0.14f }
 
           while (isActive && frameOffset < totalFrames) {
             pendingSeekFraction?.let { seekFrac ->
@@ -174,22 +223,43 @@ class BattleAudioEngine {
             }
 
             val framesToWrite = min(chunkFrames, totalFrames - frameOffset)
-            audioTrack.write(stereoSamples, frameOffset * 2, framesToWrite * 2)
+            val stems = activeStemMix
+            val sampleCount = framesToWrite * 2
+            val baseIdx = frameOffset * 2
+
+            for (s in 0 until sampleCount) {
+              val idx = baseIdx + s
+              var sum = 0
+              if (stems.drums) sum += pack.drums[idx]
+              if (stems.bass) sum += pack.bass[idx]
+              if (stems.choir) sum += pack.choir[idx]
+              if (stems.lead) sum += pack.lead[idx]
+              // Smooth soft clipper if all stems hit peak simultaneously
+              val clipped =
+                if (abs(sum) > 30000) {
+                  (tanh(sum / 32767.0) * 32000.0).toInt()
+                } else {
+                  sum
+                }
+              mixBuffer[s] = clipped.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+
+            audioTrack.write(mixBuffer, 0, sampleCount)
 
             val progress = frameOffset.toFloat() / totalFrames.toFloat()
             val posMs = (progress * durationMs).toLong()
             val barIdx =
-              if (sections.isNotEmpty()) {
-                (progress * sections.size).toInt().coerceIn(0, sections.lastIndex)
+              if (pack.sections.isNotEmpty()) {
+                (progress * pack.sections.size).toInt().coerceIn(0, pack.sections.lastIndex)
               } else {
                 0
               }
-            val section = sections.getOrElse(barIdx) { ArrangementSection.DROP }
-            val step = ((progress * sections.size * 16f).toInt()) % 16
+            val section = pack.sections.getOrElse(barIdx) { ArrangementSection.DROP }
+            val step = ((progress * pack.sections.size * 16f).toInt()) % 16
 
-            val rawBands = computeStereoVisualBands(stereoSamples, frameOffset * 2, framesToWrite * 2, step)
+            val rawBands = computeStereoVisualBands(mixBuffer, 0, sampleCount, step)
             for (b in smoothedBands.indices) {
-              smoothedBands[b] = (smoothedBands[b] * 0.42f + rawBands[b] * 0.58f).coerceIn(0.12f, 1.0f)
+              smoothedBands[b] = (smoothedBands[b] * 0.40f + rawBands[b] * 0.60f).coerceIn(0.12f, 1.0f)
             }
 
             _playbackState.value =
@@ -201,6 +271,7 @@ class BattleAudioEngine {
                 currentStep = step,
                 currentSection = section.label,
                 spectrumBands = smoothedBands.toList(),
+                stemMix = stems,
               )
             frameOffset += framesToWrite
           }
@@ -213,7 +284,7 @@ class BattleAudioEngine {
               durationMs = durationMs,
               currentStep = 0,
               currentSection = ArrangementSection.INTRO.label,
-              spectrumBands = List(PlaybackState.BAND_COUNT) { 0.12f },
+              spectrumBands = List(PlaybackState.BAND_COUNT) { 0.14f },
             )
         } catch (e: CancellationException) {
           throw e
@@ -235,13 +306,13 @@ class BattleAudioEngine {
     _playbackState.value =
       _playbackState.value.copy(
         isPlaying = false,
-        spectrumBands = List(PlaybackState.BAND_COUNT) { 0.12f },
+        spectrumBands = List(PlaybackState.BAND_COUNT) { 0.14f },
       )
   }
 
   fun stopPlayback() {
     stopInternal()
-    _playbackState.value = PlaybackState()
+    _playbackState.value = PlaybackState(stemMix = activeStemMix)
   }
 
   private fun stopInternal() {
@@ -282,14 +353,15 @@ class BattleAudioEngine {
           ExportFormat.WAV_16_44 -> SAMPLE_RATE_STANDARD
           ExportFormat.WAV_24_48, ExportFormat.STEMS_PACK -> SAMPLE_RATE_MASTER
         }
-      val (samples, _) = synthesizeBattleStereoPcm(track, sampleRate)
+      val pack = synthesizeBattleStems(track, sampleRate)
+      val mixed = mergeStemPack(pack, StemMixState())
       val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
       val safeName =
         track.title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank {
           "battle_track"
         }
       val file = File(exportsDir, "${safeName}_${format.name.lowercase()}.wav")
-      writeStereoWavFile(file, samples, sampleRate)
+      writeStereoWavFile(file, mixed, sampleRate)
       val sizeKb = max(1L, file.length() / 1024L)
       file to sizeKb
     }
@@ -298,9 +370,50 @@ class BattleAudioEngine {
     withContext(Dispatchers.Default) {
       val sampleRate =
         if (format == ExportFormat.WAV_16_44) SAMPLE_RATE_STANDARD else SAMPLE_RATE_MASTER
-      val (samples, _) = synthesizeBattleStereoPcm(track, sampleRate)
-      buildStereoWavByteArray(samples, sampleRate)
+      val pack = synthesizeBattleStems(track, sampleRate)
+      val mixed = mergeStemPack(pack, activeStemMix)
+      buildStereoWavByteArray(mixed, sampleRate)
     }
+
+  private fun mergeStemPack(pack: RenderedStemPack, mix: StemMixState): ShortArray {
+    val total = pack.drums.size
+    val out = ShortArray(total)
+    for (i in 0 until total) {
+      var sum = 0
+      if (mix.drums) sum += pack.drums[i]
+      if (mix.bass) sum += pack.bass[i]
+      if (mix.choir) sum += pack.choir[i]
+      if (mix.lead) sum += pack.lead[i]
+      out[i] =
+        if (abs(sum) > 30000) {
+          (tanh(sum / 32767.0) * 32000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        } else {
+          sum.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+    return out
+  }
+
+  private fun buildPreviewWaveform(track: BattleTrack): List<Float> {
+    val kicks = BattleTrack.normalizePattern16(track.drumKickPattern)
+    val mel = BattleTrack.normalizePattern16(track.melodyNotes)
+    return List(PlaybackState.WAVEFORM_COUNT) { idx ->
+      val frac = idx.toFloat() / PlaybackState.WAVEFORM_COUNT.toFloat()
+      val sectionBoost =
+        when {
+          frac < 0.12f -> 0.45f
+          frac < 0.35f -> 0.70f
+          frac < 0.44f -> 0.58f + (frac - 0.35f) * 3.5f
+          frac < 0.70f -> 0.94f
+          frac < 0.80f -> 0.52f
+          frac < 0.92f -> 0.98f
+          else -> (1f - (frac - 0.92f) * 9f).coerceAtLeast(0.22f)
+        }
+      val k = kicks[idx % 16] / 100f
+      val m = if (mel[idx % 16] >= 0L) 0.25f else 0.08f
+      (sectionBoost * (0.55f + 0.30f * k + m)).coerceIn(0.18f, 1.0f)
+    }
+  }
 
   private fun buildArrangementSections(totalBars: Int): List<ArrangementSection> {
     if (totalBars <= 4) {
@@ -319,7 +432,7 @@ class BattleAudioEngine {
     var cursor = 0
     repeat(introBars) { sections[cursor++] = ArrangementSection.INTRO }
 
-    val verse1Bars = max(1, remaining / 3)
+    val verse1Bars = max(2, remaining / 3)
     val buildBars = 1
     val drop1Bars = max(2, remaining / 3)
     val bridgeBars = if (remaining - verse1Bars - buildBars - drop1Bars >= 3) 1 else 0
@@ -337,23 +450,29 @@ class BattleAudioEngine {
     return sections
   }
 
-  private fun synthesizeBattleStereoPcm(
+  private fun synthesizeBattleStems(
     track: BattleTrack,
     sampleRate: Int,
-  ): Pair<ShortArray, List<ArrangementSection>> {
-    val bpm = track.bpm.coerceIn(50L, 220L).toDouble()
+  ): RenderedStemPack {
+    val bpm = track.bpm.coerceIn(55L, 210L).toDouble()
     val secondsPerBeat = 60.0 / bpm
     val stepDurationSec = secondsPerBeat / 4.0 // 16th note
-    val targetSeconds = track.durationSeconds.coerceIn(20L, 52L).toDouble()
-    val rawBars = max(4, (targetSeconds / (stepDurationSec * 16.0)).toInt())
-    val totalBars = rawBars.coerceIn(4, 24)
+    val targetSeconds = track.durationSeconds.coerceIn(22L, 52L).toDouble()
+    val rawBars = max(6, (targetSeconds / (stepDurationSec * 16.0)).toInt())
+    val totalBars = rawBars.coerceIn(6, 24)
     val totalSteps = totalBars * 16
     val totalFrames = (totalSteps * stepDurationSec * sampleRate).toInt()
 
-    val mixL = DoubleArray(totalFrames)
-    val mixR = DoubleArray(totalFrames)
-    val dryWetBusL = DoubleArray(totalFrames)
-    val dryWetBusR = DoubleArray(totalFrames)
+    val drumsL = DoubleArray(totalFrames)
+    val drumsR = DoubleArray(totalFrames)
+    val bassL = DoubleArray(totalFrames)
+    val bassR = DoubleArray(totalFrames)
+    val choirL = DoubleArray(totalFrames)
+    val choirR = DoubleArray(totalFrames)
+    val leadL = DoubleArray(totalFrames)
+    val leadR = DoubleArray(totalFrames)
+    val reverbSendL = DoubleArray(totalFrames)
+    val reverbSendR = DoubleArray(totalFrames)
     val sidechainDuck = DoubleArray(totalFrames) { 1.0 }
 
     val sections = buildArrangementSections(totalBars)
@@ -366,17 +485,18 @@ class BattleAudioEngine {
     val melody = BattleTrack.normalizePattern16(track.melodyNotes)
     val arp = BattleTrack.normalizePattern16(track.arpNotes)
 
-    val rootMidi = track.rootMidiNote.coerceIn(28L, 56L).toInt()
-    val brassAmt = track.brassIntensity.coerceIn(0.0, 1.0)
-    val choirAmt = if (track.instrumentalOnly) 0.18 else track.choirPadDepth.coerceIn(0.0, 1.0)
-    val bassAmt = track.subBassWeight.coerceIn(0.0, 1.0)
-    val drive = 1.0 + track.distortionDrive.coerceIn(0.0, 1.0) * 1.15
+    val rootMidi = track.rootMidiNote.coerceIn(28L, 54L).toInt()
+    val brassAmt = track.brassIntensity.coerceIn(0.1, 1.0)
+    val choirAmt = if (track.instrumentalOnly) 0.24 else track.choirPadDepth.coerceIn(0.15, 1.0)
+    val bassAmt = track.subBassWeight.coerceIn(0.1, 1.0)
+    val drive = 1.0 + track.distortionDrive.coerceIn(0.0, 1.0) * 1.25
 
-    val genreLower = "${track.genre} ${track.styleTags}".lowercase()
-    val isSynthStyle = "synth" in genreLower || "valkyrie" in genreLower || "cyber" in genreLower || "808" in genreLower
-    val isMetalStyle = "metal" in genreLower || "rock" in genreLower || "guitar" in genreLower
+    val styleLower = "${track.genre} ${track.styleTags}".lowercase()
+    val isSynthStyle = "synth" in styleLower || "valkyrie" in styleLower || "cyber" in styleLower || "808" in styleLower
+    val isMetalStyle = "metal" in styleLower || "rock" in styleLower || "guitar" in styleLower
 
     var noiseSeed = (track.title.hashCode().toLong() shl 16) xor 0x5DEECE66DL
+    val climaxStartBar = (totalBars * 2) / 3
 
     for (stepIdx in 0 until totalSteps) {
       val stepInBar = stepIdx % 16
@@ -384,28 +504,37 @@ class BattleAudioEngine {
       val section = sections.getOrElse(barIdx) { ArrangementSection.DROP }
       val chordDegree = chords[barIdx % chords.size].toInt()
       val startFrame = (stepIdx * stepDurationSec * sampleRate).toInt()
+      val isClimax = section == ArrangementSection.DROP && barIdx >= climaxStartBar
+      val isSecondHalfBar = barIdx % 2 == 1
 
-      val drumsEnabled = section == ArrangementSection.VERSE || section == ArrangementSection.DROP ||
-        (section == ArrangementSection.BRIDGE && stepInBar == 0)
+      val drumsEnabled =
+        section == ArrangementSection.VERSE ||
+          section == ArrangementSection.DROP ||
+          (section == ArrangementSection.BRIDGE && stepInBar == 0)
       val fullEnergy = section == ArrangementSection.DROP
       val isBuild = section == ArrangementSection.BUILD
 
-      // Crash cymbal impact on Drop & Final Outro entry
+      // Crash cymbal + sub boom on major section drops
       if (stepInBar == 0 && (section == ArrangementSection.DROP || section == ArrangementSection.OUTRO)) {
-        val crashLen = min((1.6 * sampleRate).toInt(), totalFrames - startFrame)
+        val crashLen = min((1.9 * sampleRate).toInt(), totalFrames - startFrame)
         for (i in 0 until crashLen) {
           val t = i.toDouble() / sampleRate
           noiseSeed = noiseSeed * 6364136223846793005L + 1442695040888963407L
           val white = ((noiseSeed ushr 33).toInt() / 1073741824.0) - 1.0
-          val shimmer = sin(2.0 * PI * 4200.0 * t) * 0.18 + sin(2.0 * PI * 6850.0 * t) * 0.14
-          val env = exp(-t * 2.8) * 0.24
-          val sample = (white * 0.72 + shimmer) * env
-          mixL[startFrame + i] += sample * 0.85
-          mixR[startFrame + i] += sample * 1.12
+          val metalModes =
+            sin(2.0 * PI * 3650.0 * t) * 0.16 +
+              sin(2.0 * PI * 5420.0 * t) * 0.14 +
+              sin(2.0 * PI * 7910.0 * t) * 0.10
+          val env = exp(-t * 2.4) * 0.28
+          val s = (white * 0.65 + metalModes) * env
+          drumsL[startFrame + i] += s * 0.85
+          drumsR[startFrame + i] += s * 1.15
+          reverbSendL[startFrame + i] += s * 0.45
+          reverbSendR[startFrame + i] += s * 0.45
         }
       }
 
-      // Rising noise + pitch riser in BUILD section
+      // Exponential tension riser & sub suckback in BUILD
       if (isBuild && stepInBar == 0) {
         val buildFrames = min((stepDurationSec * 16.0 * sampleRate).toInt(), totalFrames - startFrame)
         var riserPhase = 0.0
@@ -413,305 +542,387 @@ class BattleAudioEngine {
           val norm = i.toDouble() / buildFrames.coerceAtLeast(1)
           noiseSeed = noiseSeed * 6364136223846793005L + 1442695040888963407L
           val white = ((noiseSeed ushr 33).toInt() / 1073741824.0) - 1.0
-          val freq = 180.0 * 2.0.pow(norm * 2.6)
+          val freq = 140.0 * 2.0.pow(norm * 3.1)
           riserPhase += 2.0 * PI * freq / sampleRate
-          val riserEnv = norm * norm * (if (norm > 0.94) 0.2 else 1.0)
-          val s = (sin(riserPhase) * 0.22 + white * 0.26) * riserEnv
-          mixL[startFrame + i] += s * (0.7 + 0.3 * sin(norm * 14.0))
-          mixR[startFrame + i] += s * (0.7 - 0.3 * sin(norm * 14.0))
+          // Brief 1-32nd silence breath right before the drop impact!
+          val breathGate = if (norm > 0.935) 0.06 else 1.0
+          val riserEnv = (0.12 + 0.88 * norm * norm) * breathGate
+          val sweep = (bandSaw(riserPhase, 5) * 0.18 + white * 0.28) * riserEnv
+          val pan = sin(norm * 18.0) * 0.35
+          leadL[startFrame + i] += sweep * (0.85 + pan)
+          leadR[startFrame + i] += sweep * (0.85 - pan)
         }
       }
 
-      // 1. Punchy Taiko / 808 Kick with Sidechain Pumping
+      // 1. Punchy Taiko / 808 Kick + Turnaround Fills
+      val rawKick = kicks[stepInBar].coerceIn(0L, 100L) / 100.0
       val kickVel =
         when {
-          isBuild -> if (stepInBar < 12 && stepInBar % 2 == 0) (45 + stepInBar * 4) / 100.0 else 0.0
-          drumsEnabled -> kicks[stepInBar].coerceIn(0L, 100L) / 100.0
+          isBuild -> if (stepInBar < 12 && stepInBar % 2 == 0) (0.48 + stepInBar * 0.04) else 0.0
+          isMetalStyle && fullEnergy && stepInBar % 2 == 0 -> max(rawKick, 0.72) // double-kick drive
+          drumsEnabled -> rawKick
           else -> 0.0
         }
       if (kickVel > 0.05) {
-        val kickSec = if (isSynthStyle) 0.42 else 0.34
+        val kickSec = if (isSynthStyle) 0.44 else 0.36
         val len = min((kickSec * sampleRate).toInt(), totalFrames - startFrame)
         var phase = 0.0
         for (i in 0 until len) {
           val t = i.toDouble() / sampleRate
-          val startFreq = if (isSynthStyle) 135.0 else 112.0
-          val tailFreq = if (isSynthStyle) 42.0 else 48.0
-          val freq = tailFreq + startFreq * exp(-t * 32.0)
+          val startFreq = if (isSynthStyle) 142.0 else 118.0
+          val tailFreq = if (isSynthStyle) 40.0 else 46.0
+          val freq = tailFreq + startFreq * exp(-t * 34.0)
           phase += 2.0 * PI * freq / sampleRate
-          val click = exp(-t * 140.0) * 0.35
-          val body = sin(phase) * exp(-t * 7.2)
-          val s = (body + click) * kickVel * (0.58 + 0.42 * bassAmt) * 0.78
-          mixL[startFrame + i] += s
-          mixR[startFrame + i] += s
+          val transient = exp(-t * 165.0) * 0.38
+          val chest = sin(phase) * exp(-t * 6.8)
+          val subHarm = sin(phase * 0.5) * exp(-t * 5.2) * 0.22
+          val s = (chest + transient + subHarm) * kickVel * (0.58 + 0.42 * bassAmt) * 0.78
+          drumsL[startFrame + i] += s
+          drumsR[startFrame + i] += s
 
-          // Mark sidechain duck curve
-          val scDepth = (0.36 * kickVel * (0.5 + 0.5 * bassAmt)) * exp(-t * 11.0)
-          val duck = (1.0 - scDepth).coerceIn(0.55, 1.0)
+          val scDepth = (0.42 * kickVel * (0.45 + 0.55 * bassAmt)) * exp(-t * 10.5)
+          val duck = (1.0 - scDepth).coerceIn(0.48, 1.0)
           if (duck < sidechainDuck[startFrame + i]) {
             sidechainDuck[startFrame + i] = duck
           }
         }
       }
 
-      // 2. Anvil Snare & Escalating Pre-Drop Snare Rolls
+      // 2. Anvil / Taiko Rim Snare + Pre-Drop Snare Rolls + Bar-4 Turnaround Toms
+      val baseSnare = snares[stepInBar].coerceIn(0L, 100L) / 100.0
+      val isTurnaround = (barIdx % 4 == 3) && section == ArrangementSection.VERSE && stepInBar >= 12
       val snareVel =
         when {
-          isBuild -> (0.38 + (stepInBar / 16.0) * 0.62)
-          drumsEnabled -> snares[stepInBar].coerceIn(0L, 100L) / 100.0
+          isBuild -> 0.42 + (stepInBar / 16.0) * 0.58
+          isTurnaround -> 0.65 + (stepInBar - 12) * 0.08
+          drumsEnabled -> baseSnare
           else -> 0.0
         }
       if (snareVel > 0.05) {
-        val hitOffsets = if (isBuild && stepInBar >= 12) listOf(0, (stepDurationSec * 0.5 * sampleRate).toInt()) else listOf(0)
-        for (subOffset in hitOffsets) {
+        val subHits =
+          if ((isBuild && stepInBar >= 11) || (isClimax && stepInBar == 15)) {
+            listOf(0, (stepDurationSec * 0.5 * sampleRate).toInt())
+          } else {
+            listOf(0)
+          }
+        for (subOffset in subHits) {
           val hitStart = startFrame + subOffset
           if (hitStart >= totalFrames) continue
-          val len = min((0.23 * sampleRate).toInt(), totalFrames - hitStart)
+          val len = min((0.26 * sampleRate).toInt(), totalFrames - hitStart)
           for (i in 0 until len) {
             val t = i.toDouble() / sampleRate
             noiseSeed = noiseSeed * 6364136223846793005L + 1442695040888963407L
             val white = ((noiseSeed ushr 33).toInt() / 1073741824.0) - 1.0
-            val body = sin(2.0 * PI * 188.0 * t * (1.0 + 0.35 * exp(-t * 40.0))) * 0.52
-            val ring = sin(2.0 * PI * 360.0 * t) * 0.20
-            val env = exp(-t * 15.0) * snareVel
-            val s = (white * 0.62 + body + ring) * env * 0.42
-            mixL[hitStart + i] += s * 0.96
-            mixR[hitStart + i] += s * 1.04
-            dryWetBusL[hitStart + i] += s * 0.35
-            dryWetBusR[hitStart + i] += s * 0.38
+            val crack = sin(2.0 * PI * 195.0 * t * (1.0 + 0.42 * exp(-t * 45.0))) * 0.55
+            val wire = sin(2.0 * PI * 380.0 * t) * 0.18
+            val env = exp(-t * 14.2) * snareVel
+            val s = (white * 0.66 + crack + wire) * env * 0.42
+            drumsL[hitStart + i] += s * 0.95
+            drumsR[hitStart + i] += s * 1.05
+            reverbSendL[hitStart + i] += s * 0.42
+            reverbSendR[hitStart + i] += s * 0.45
           }
         }
       }
 
-      // 3. Crisp Stereo War Hi-Hats & Percussion Shimmer
+      // 3. Stereo War Hi-Hats & Shakers
       val hatVel =
         when {
-          section == ArrangementSection.INTRO && stepInBar % 4 == 0 -> 0.35
+          section == ArrangementSection.INTRO && stepInBar % 4 == 0 -> 0.34
           drumsEnabled -> hats[stepInBar].coerceIn(0L, 100L) / 100.0
           else -> 0.0
         }
       if (hatVel > 0.05) {
-        val len = min((0.075 * sampleRate).toInt(), totalFrames - startFrame)
-        val panR = if (stepInBar % 2 == 0) 1.15 else 0.72
+        val len = min((0.08 * sampleRate).toInt(), totalFrames - startFrame)
+        val panR = if (stepInBar % 2 == 0) 1.18 else 0.70
         val panL = 2.0 - panR
         for (i in 0 until len) {
           val t = i.toDouble() / sampleRate
           noiseSeed = noiseSeed * 6364136223846793005L + 1442695040888963407L
           val white = ((noiseSeed ushr 33).toInt() / 1073741824.0) - 1.0
-          val metallic = sin(2.0 * PI * 7200.0 * t) * 0.24
-          val env = exp(-t * 52.0) * hatVel
-          val s = (white * 0.68 + metallic) * env * 0.14
-          mixL[startFrame + i] += s * panL
-          mixR[startFrame + i] += s * panR
+          val shimmer = sin(2.0 * PI * 7600.0 * t) * 0.22 + sin(2.0 * PI * 10200.0 * t) * 0.14
+          val env = exp(-t * 50.0) * hatVel
+          val s = (white * 0.68 + shimmer) * env * 0.14
+          drumsL[startFrame + i] += s * panL
+          drumsR[startFrame + i] += s * panR
         }
       }
 
-      // 4. Formant Vocal Choir + Stereo Supersaw Pad + Sidechained Sub-Bass
+      // 4. Harmonic Choir + Rich Polyphonic Chords + Sidechained Sub/808 Bass
       if (stepInBar == 0 && section != ArrangementSection.BUILD) {
         val barLen = min((stepDurationSec * 16.0 * sampleRate).toInt(), totalFrames - startFrame)
         val rootNote = scaleDegreeToMidi(rootMidi, chordDegree, scale)
         val thirdNote = scaleDegreeToMidi(rootMidi, chordDegree + 2, scale)
         val fifthNote = scaleDegreeToMidi(rootMidi, chordDegree + 4, scale)
+        // Add emotional 9th extension in Bridge and Climax for lush Suno-like harmony
+        val ninthNote = scaleDegreeToMidi(rootMidi + 12, chordDegree + 1, scale)
         val octaveNote = rootNote + 12
 
         val fRoot = midiToFreq(rootNote)
         val fThird = midiToFreq(thirdNote)
         val fFifth = midiToFreq(fifthNote)
+        val fNinth = midiToFreq(ninthNote)
         val fOct = midiToFreq(octaveNote)
         val fBass = midiToFreq(rootNote - 12)
 
         val padScale =
           when (section) {
-            ArrangementSection.INTRO -> 0.75
-            ArrangementSection.DROP -> 1.18
-            ArrangementSection.BRIDGE -> 0.95
-            ArrangementSection.OUTRO -> 0.85
-            else -> 0.82
+            ArrangementSection.INTRO -> 0.80
+            ArrangementSection.DROP -> if (isClimax) 1.24 else 1.12
+            ArrangementSection.BRIDGE -> 1.05
+            ArrangementSection.OUTRO -> 0.86
+            else -> 0.84
           }
-        val useBass = section != ArrangementSection.INTRO
+        val useBass = section != ArrangementSection.INTRO && section != ArrangementSection.BRIDGE
+        val chordBrightness =
+          when (section) {
+            ArrangementSection.INTRO -> 0.42
+            ArrangementSection.BRIDGE -> 0.56
+            ArrangementSection.DROP -> 1.0
+            else -> 0.72
+          }
 
         for (i in 0 until barLen) {
           val frame = startFrame + i
           val t = i.toDouble() / sampleRate
           val normT = i.toDouble() / barLen.coerceAtLeast(1)
           val fadeOut =
-            if (section == ArrangementSection.OUTRO) (1.0 - normT).pow(1.4)
-            else min(1.0, (1.0 - normT) / 0.10 + 0.08)
+            if (section == ArrangementSection.OUTRO) (1.0 - normT).pow(1.45)
+            else min(1.0, (1.0 - normT) / 0.09 + 0.08)
           val padEnv = min(1.0, normT / 0.14) * fadeOut
           val duck = sidechainDuck[frame]
 
-          // Vocal Formant "Ah / Oh" shimmer (adds 2nd & 3rd spectral peaks via detuned voices)
-          val vowelSweep = sin(2.0 * PI * 0.25 * t)
-          val choirL =
-            (sin(2.0 * PI * fRoot * 0.997 * t) +
-              0.72 * sin(2.0 * PI * fThird * 1.003 * t) +
-              0.68 * sin(2.0 * PI * fFifth * t) +
-              0.45 * sin(2.0 * PI * fOct * 0.996 * t) +
-              0.18 * sin(2.0 * PI * fOct * (2.0 + 0.12 * vowelSweep) * t)) *
-              0.20 * choirAmt * padEnv * padScale * duck
+          // Vowel formant Choir ("Ah" -> "Oh" gradual sweep) + 7-voice supersaw shimmer for Synth
+          val formantLift = 0.5 + 0.5 * sin(2.0 * PI * 0.22 * t)
+          val richHarm = 0.35 * chordBrightness
+          val cL =
+            (sin(2.0 * PI * fRoot * 0.996 * t) +
+              richHarm * sin(4.0 * PI * fRoot * 0.996 * t) +
+              0.76 * sin(2.0 * PI * fThird * 1.003 * t) +
+              0.70 * sin(2.0 * PI * fFifth * t) +
+              0.38 * sin(2.0 * PI * fNinth * 0.998 * t) +
+              0.46 * sin(2.0 * PI * fOct * 0.995 * t) +
+              (0.16 + 0.10 * formantLift) * sin(2.0 * PI * fOct * 2.0 * t)) *
+              0.17 * choirAmt * padEnv * padScale * duck
 
-          val choirR =
-            (sin(2.0 * PI * fRoot * 1.003 * t) +
-              0.72 * sin(2.0 * PI * fThird * 0.997 * t) +
-              0.68 * sin(2.0 * PI * fFifth * 1.002 * t) +
-              0.45 * sin(2.0 * PI * fOct * 1.004 * t) +
-              0.18 * sin(2.0 * PI * fOct * (2.0 - 0.12 * vowelSweep) * t)) *
-              0.20 * choirAmt * padEnv * padScale * duck
+          val cR =
+            (sin(2.0 * PI * fRoot * 1.004 * t) +
+              richHarm * sin(4.0 * PI * fRoot * 1.004 * t) +
+              0.76 * sin(2.0 * PI * fThird * 0.997 * t) +
+              0.70 * sin(2.0 * PI * fFifth * 1.002 * t) +
+              0.38 * sin(2.0 * PI * fNinth * 1.002 * t) +
+              0.46 * sin(2.0 * PI * fOct * 1.005 * t) +
+              (0.16 + 0.10 * (1.0 - formantLift)) * sin(2.0 * PI * fOct * 2.0 * t)) *
+              0.17 * choirAmt * padEnv * padScale * duck
 
-          val subVal =
-            if (useBass) {
-              (sin(2.0 * PI * fBass * t) + 0.28 * sin(4.0 * PI * fBass * t)) *
-                0.34 * bassAmt * padEnv * (if (fullEnergy) 1.15 else 0.9) * duck
-            } else {
-              0.0
-            }
+          choirL[frame] += cL
+          choirR[frame] += cR
+          reverbSendL[frame] += cL * 0.48
+          reverbSendR[frame] += cR * 0.48
 
-          mixL[frame] += choirL + subVal
-          mixR[frame] += choirR + subVal
-          dryWetBusL[frame] += choirL * 0.45
-          dryWetBusR[frame] += choirR * 0.45
+          if (useBass) {
+            val subCore = sin(2.0 * PI * fBass * t)
+            val reeseHarm =
+              (sin(4.0 * PI * fBass * 0.996 * t) + sin(4.0 * PI * fBass * 1.004 * t)) *
+                (if (isSynthStyle || isMetalStyle) 0.34 else 0.20)
+            val subVal =
+              (subCore + reeseHarm) *
+                0.34 * bassAmt * padEnv * (if (fullEnergy) 1.15 else 0.88) * duck
+            bassL[frame] += subVal
+            bassR[frame] += subVal
+          }
         }
       }
 
-      // 5. Stereo Ping-Pong Ostinato Arp Strings / Analog Pluck
+      // 5. Stereo Ping-Pong Ostinato Arp (Spiccato Strings / FM Bell Pluck)
       val arpDeg = arp[stepInBar].toInt()
       if (arpDeg >= 0 && section != ArrangementSection.OUTRO) {
-        val arpOctaveShift = if (fullEnergy && barIdx % 2 == 1) 24 else 12
+        val arpOctaveShift = if (fullEnergy && isSecondHalfBar) 24 else 12
         val arpMidi = scaleDegreeToMidi(rootMidi + arpOctaveShift, chordDegree + arpDeg, scale)
         val freq = midiToFreq(arpMidi)
-        val len = min((stepDurationSec * 1.45 * sampleRate).toInt(), totalFrames - startFrame)
+        val len = min((stepDurationSec * 1.55 * sampleRate).toInt(), totalFrames - startFrame)
         val arpScale =
           when (section) {
-            ArrangementSection.INTRO -> 0.45
-            ArrangementSection.DROP -> 0.95
-            ArrangementSection.BRIDGE -> 0.55
-            else -> 0.72
+            ArrangementSection.INTRO -> 0.55
+            ArrangementSection.DROP -> if (isClimax) 1.05 else 0.92
+            ArrangementSection.BRIDGE -> 0.72
+            else -> 0.76
           }
-        val panPos = (stepInBar % 4) / 3.0 // sweeps L -> R cleanly
-        val gainL = 1.15 - 0.55 * panPos
-        val gainR = 0.60 + 0.55 * panPos
+        val panPos = (stepInBar % 4) / 3.0
+        val gainL = 1.18 - 0.58 * panPos
+        val gainR = 0.60 + 0.58 * panPos
 
         for (i in 0 until len) {
           val t = i.toDouble() / sampleRate
-          val env = min(1.0, t / 0.006) * exp(-t * 8.5)
+          val env = min(1.0, t / 0.005) * exp(-t * (if (section == ArrangementSection.BRIDGE) 5.8 else 8.2))
           val pluck =
             (sin(2.0 * PI * freq * t) +
-              0.52 * sin(4.0 * PI * freq * t) +
-              0.28 * sin(6.0 * PI * freq * t) +
-              0.12 * sin(8.0 * PI * freq * t)) * 0.19 * env * arpScale * (0.4 + 0.5 * brassAmt)
-          mixL[startFrame + i] += pluck * gainL
-          mixR[startFrame + i] += pluck * gainR
-          dryWetBusL[startFrame + i] += pluck * gainR * 0.35
-          dryWetBusR[startFrame + i] += pluck * gainL * 0.35
+              0.55 * sin(4.0 * PI * freq * t) +
+              0.30 * sin(6.0 * PI * freq * t) +
+              0.14 * sin(8.0 * PI * freq * t)) * 0.17 * env * arpScale * (0.4 + 0.5 * brassAmt)
+          choirL[startFrame + i] += pluck * gainL
+          choirR[startFrame + i] += pluck * gainR
+          reverbSendL[startFrame + i] += pluck * gainR * 0.42
+          reverbSendR[startFrame + i] += pluck * gainL * 0.42
         }
       }
 
-      // 6. Heroic Stereo Lead (Supersaw / French Horn / Distorted Guitar Riffs + Drop Harmony!)
-      val melDeg = melody[stepInBar].toInt()
-      if (melDeg >= 0 && section != ArrangementSection.INTRO && section != ArrangementSection.BUILD) {
-        val melMidi = scaleDegreeToMidi(rootMidi + 24, chordDegree + melDeg, scale)
-        val harmonyMidi = scaleDegreeToMidi(rootMidi + 24, chordDegree + melDeg + 2, scale) // 3rd above
+      // 6. Heroic Stereo Lead with A/B Call-and-Response Phrasing & Climax Octave Lift
+      val rawMelDeg = melody[stepInBar].toInt()
+      if (rawMelDeg >= 0 && section != ArrangementSection.INTRO && section != ArrangementSection.BUILD) {
+        // Call-and-response musical variation on alternate bars & climax!
+        val phraseVariation =
+          when {
+            isClimax && stepInBar >= 8 -> rawMelDeg + 2
+            isSecondHalfBar && stepInBar >= 12 -> 0 // cadence resolution back to tonic
+            isSecondHalfBar && stepInBar % 4 == 2 -> rawMelDeg + 1
+            else -> rawMelDeg
+          }
+        val octaveLift = if (isClimax && isSecondHalfBar) 36 else 24
+        val melMidi = scaleDegreeToMidi(rootMidi + octaveLift, chordDegree + phraseVariation, scale)
+        val harmonyMidi = scaleDegreeToMidi(rootMidi + octaveLift, chordDegree + phraseVariation + 2, scale)
         val freq = midiToFreq(melMidi)
         val harmFreq = midiToFreq(harmonyMidi)
-        val sustainMul = if (section == ArrangementSection.OUTRO) 3.4 else 2.4
+        val sustainMul = if (section == ArrangementSection.OUTRO) 3.6 else 2.5
         val len = min((stepDurationSec * sustainMul * sampleRate).toInt(), totalFrames - startFrame)
         val leadGain =
           when (section) {
-            ArrangementSection.DROP -> 1.15
+            ArrangementSection.DROP -> if (isClimax) 1.20 else 1.12
             ArrangementSection.BRIDGE -> 0.85
-            ArrangementSection.OUTRO -> 0.80
-            else -> 0.78
+            ArrangementSection.OUTRO -> 0.78
+            else -> 0.80
           } * (0.35 + 0.65 * brassAmt)
 
         for (i in 0 until len) {
           val t = i.toDouble() / sampleRate
-          val attack = min(1.0, t / 0.022)
-          val release = exp(-max(0.0, t - stepDurationSec * 0.65) * (if (section == ArrangementSection.BRIDGE) 3.2 else 4.8))
-          val vibrato = 1.0 + 0.0045 * sin(2.0 * PI * 5.6 * t)
-          val fL = freq * vibrato * 0.9965
-          val fR = freq * vibrato * 1.0035
+          val attack = min(1.0, t / (if (isSynthStyle) 0.012 else 0.028))
+          val release = exp(-max(0.0, t - stepDurationSec * 0.70) * (if (section == ArrangementSection.BRIDGE) 3.0 else 4.4))
+          // Vibrato blooms slightly after initial note strike (just like a human hornist or vocalist!)
+          val vibratoDepth = if (t > 0.09) 0.0052 else 0.0012
+          val vibrato = 1.0 + vibratoDepth * sin(2.0 * PI * 5.6 * t)
+          val fL = freq * vibrato * 0.996
+          val fR = freq * vibrato * 1.004
 
           val rawL =
             (sin(2.0 * PI * fL * t) +
-              0.64 * sin(4.0 * PI * fL * t) +
-              0.42 * sin(6.0 * PI * fL * t) +
-              0.24 * sin(8.0 * PI * fL * t))
+              0.68 * sin(4.0 * PI * fL * t) +
+              0.44 * sin(6.0 * PI * fL * t) +
+              0.26 * sin(8.0 * PI * fL * t) +
+              0.12 * sin(10.0 * PI * fL * t))
           val rawR =
             (sin(2.0 * PI * fR * t) +
-              0.64 * sin(4.0 * PI * fR * t) +
-              0.42 * sin(6.0 * PI * fR * t) +
-              0.24 * sin(8.0 * PI * fR * t))
+              0.68 * sin(4.0 * PI * fR * t) +
+              0.44 * sin(6.0 * PI * fR * t) +
+              0.26 * sin(8.0 * PI * fR * t) +
+              0.12 * sin(10.0 * PI * fR * t))
 
-          var voiceL = if (isMetalStyle) tanh(rawL * 1.45) else rawL
-          var voiceR = if (isMetalStyle) tanh(rawR * 1.45) else rawR
+          var voiceL = if (isMetalStyle) tanh(rawL * 1.65) else rawL
+          var voiceR = if (isMetalStyle) tanh(rawR * 1.65) else rawR
 
-          // In CHORUS DROP, add soaring 3rd harmony & octave shimmer
           if (fullEnergy) {
-            val h = (sin(2.0 * PI * harmFreq * t) + 0.45 * sin(4.0 * PI * harmFreq * t)) * 0.34
-            val oct = sin(4.0 * PI * freq * vibrato * t) * 0.22
-            voiceL += h * 0.85 + oct
-            voiceR += h * 1.15 + oct
+            val thirdHarm = (sin(2.0 * PI * harmFreq * t) + 0.48 * sin(4.0 * PI * harmFreq * t)) * 0.34
+            val octShimmer = sin(4.0 * PI * freq * vibrato * t) * 0.22
+            voiceL += thirdHarm * 0.85 + octShimmer
+            voiceR += thirdHarm * 1.15 + octShimmer
           }
 
-          val env = attack * release * leadGain * 0.24
+          val env = attack * release * leadGain * 0.22
           val sL = voiceL * env
           val sR = voiceR * env
-          mixL[startFrame + i] += sL
-          mixR[startFrame + i] += sR
-          dryWetBusL[startFrame + i] += sL * 0.55
-          dryWetBusR[startFrame + i] += sR * 0.55
+          leadL[startFrame + i] += sL
+          leadR[startFrame + i] += sR
+          reverbSendL[startFrame + i] += sL * 0.56
+          reverbSendR[startFrame + i] += sR * 0.56
         }
       }
     }
 
-    // 7. Stereo Ping-Pong Dotted-8th Delay + Arena Hall Reverb Bus
-    val delayTap1 = (stepDurationSec * 3.0 * sampleRate).toInt().coerceAtLeast(1) // dotted 8th
-    val delayTap2 = (stepDurationSec * 6.0 * sampleRate).toInt().coerceAtLeast(1)
-    val hallTap1 = (0.031 * sampleRate).toInt()
-    val hallTap2 = (0.053 * sampleRate).toInt()
-    val hallTap3 = (0.083 * sampleRate).toInt()
+    // 7. Dynamic State-Variable Low-Pass Sweep on Lead & Choir + Ping-Pong Delay + Arena Reverb
+    var lpLeadL = 0.0
+    var lpLeadR = 0.0
+    var lpChoirL = 0.0
+    var lpChoirR = 0.0
 
+    val delayTap1 = (stepDurationSec * 3.0 * sampleRate).toInt().coerceAtLeast(1)
+    val delayTap2 = (stepDurationSec * 6.0 * sampleRate).toInt().coerceAtLeast(1)
+    val hallTap1 = (0.029 * sampleRate).toInt()
+    val hallTap2 = (0.053 * sampleRate).toInt()
+    val hallTap3 = (0.089 * sampleRate).toInt()
+    val hallTap4 = (0.127 * sampleRate).toInt()
+
+    val framesPerBar = max(1, totalFrames / totalBars)
     for (i in 0 until totalFrames) {
+      val barIdx = (i / framesPerBar).coerceIn(0, sections.lastIndex)
+      val section = sections[barIdx]
+      val barFrac = (i % framesPerBar).toDouble() / framesPerBar.toDouble()
+      val cutoffCoeff =
+        when (section) {
+          ArrangementSection.INTRO -> (0.18 + 0.35 * barFrac).coerceIn(0.15, 0.85)
+          ArrangementSection.BUILD -> (0.14 + 0.78 * barFrac * barFrac).coerceIn(0.14, 0.94)
+          ArrangementSection.BRIDGE -> 0.38
+          ArrangementSection.OUTRO -> (0.72 - 0.50 * barFrac).coerceIn(0.16, 0.85)
+          ArrangementSection.VERSE -> 0.76
+          ArrangementSection.DROP -> 0.95
+        }
+
       var wetL = 0.0
       var wetR = 0.0
       if (i >= delayTap1) {
-        wetL += dryWetBusR[i - delayTap1] * 0.28
-        wetR += dryWetBusL[i - delayTap1] * 0.25
+        wetL += reverbSendR[i - delayTap1] * 0.28
+        wetR += reverbSendL[i - delayTap1] * 0.26
       }
       if (i >= delayTap2) {
-        wetL += dryWetBusL[i - delayTap2] * 0.14
-        wetR += dryWetBusR[i - delayTap2] * 0.14
+        wetL += reverbSendL[i - delayTap2] * 0.14
+        wetR += reverbSendR[i - delayTap2] * 0.14
       }
       if (i >= hallTap1) {
-        wetL += dryWetBusL[i - hallTap1] * 0.16
-        wetR += dryWetBusR[i - hallTap1] * 0.15
+        wetL += reverbSendL[i - hallTap1] * 0.16
+        wetR += reverbSendR[i - hallTap1] * 0.16
       }
       if (i >= hallTap2) {
-        wetL += dryWetBusR[i - hallTap2] * 0.12
-        wetR += dryWetBusL[i - hallTap2] * 0.12
+        wetL += reverbSendR[i - hallTap2] * 0.12
+        wetR += reverbSendL[i - hallTap2] * 0.12
       }
       if (i >= hallTap3) {
-        wetL += dryWetBusL[i - hallTap3] * 0.09
-        wetR += dryWetBusR[i - hallTap3] * 0.09
+        wetL += reverbSendL[i - hallTap3] * 0.09
+        wetR += reverbSendR[i - hallTap3] * 0.09
       }
-      mixL[i] += wetL
-      mixR[i] += wetR
+      if (i >= hallTap4) {
+        wetL += reverbSendR[i - hallTap4] * 0.06
+        wetR += reverbSendL[i - hallTap4] * 0.06
+      }
+
+      // Filter Choir & Lead smoothly for warmth and tension sweeps
+      lpChoirL += cutoffCoeff * ((choirL[i] + wetL * 0.45) - lpChoirL)
+      lpChoirR += cutoffCoeff * ((choirR[i] + wetR * 0.45) - lpChoirR)
+      lpLeadL += min(0.98, cutoffCoeff + 0.12) * ((leadL[i] + wetL * 0.55) - lpLeadL)
+      lpLeadR += min(0.98, cutoffCoeff + 0.12) * ((leadR[i] + wetR * 0.55) - lpLeadR)
+
+      choirL[i] = lpChoirL
+      choirR[i] = lpChoirR
+      leadL[i] = lpLeadL
+      leadR[i] = lpLeadR
     }
 
-    // 8. Smooth Outro Master Tail + Soft Mastering Limiter -> Interleaved Stereo ShortArray
+    // 8. Global Mastering Normalization + Fade Tail + 4 Stereo Stem ShortArrays + 64-Peak Waveform
     val fadeFrames = min((1.2 * sampleRate).toInt(), totalFrames / 8)
     var maxPeak = 0.001
     for (i in 0 until totalFrames) {
-      val sL = tanh(mixL[i] * drive)
-      val sR = tanh(mixR[i] * drive)
-      mixL[i] = sL
-      mixR[i] = sR
+      val sL = tanh((drumsL[i] + bassL[i] + choirL[i] + leadL[i]) * drive)
+      val sR = tanh((drumsR[i] + bassR[i] + choirR[i] + leadR[i]) * drive)
       val p = max(abs(sL), abs(sR))
       if (p > maxPeak) maxPeak = p
     }
-    val normGain = (0.93 / maxPeak).coerceIn(0.6, 1.35)
+    val normGain = (0.94 / maxPeak).coerceIn(0.62, 1.38)
 
-    val output = ShortArray(totalFrames * 2)
+    val outDrums = ShortArray(totalFrames * 2)
+    val outBass = ShortArray(totalFrames * 2)
+    val outChoir = ShortArray(totalFrames * 2)
+    val outLead = ShortArray(totalFrames * 2)
+
+    val peaks = MutableList(PlaybackState.WAVEFORM_COUNT) { 0.18f }
+    val peakSlice = max(1, totalFrames / PlaybackState.WAVEFORM_COUNT)
+
     for (i in 0 until totalFrames) {
       val tailEnv =
         if (i > totalFrames - fadeFrames) {
@@ -719,13 +930,55 @@ class BattleAudioEngine {
         } else {
           1.0
         }
-      val outL = (mixL[i] * normGain * tailEnv * 31000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-      val outR = (mixR[i] * normGain * tailEnv * 31000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-      output[i * 2] = outL
-      output[i * 2 + 1] = outR
+      val g = normGain * tailEnv * 28500.0
+
+      val dL = toPcm16(drumsL[i] * g)
+      val dR = toPcm16(drumsR[i] * g)
+      val bL = toPcm16(bassL[i] * g)
+      val bR = toPcm16(bassR[i] * g)
+      val cL = toPcm16(choirL[i] * g)
+      val cR = toPcm16(choirR[i] * g)
+      val lL = toPcm16(leadL[i] * g)
+      val lR = toPcm16(leadR[i] * g)
+
+      val idx = i * 2
+      outDrums[idx] = dL
+      outDrums[idx + 1] = dR
+      outBass[idx] = bL
+      outBass[idx + 1] = bR
+      outChoir[idx] = cL
+      outChoir[idx + 1] = cR
+      outLead[idx] = lL
+      outLead[idx + 1] = lR
+
+      val bucket = (i / peakSlice).coerceIn(0, PlaybackState.WAVEFORM_COUNT - 1)
+      val amp = (abs(dL + bL + cL + lL).toFloat() / 32767f).coerceIn(0.16f, 1.0f)
+      if (amp > peaks[bucket]) peaks[bucket] = amp
     }
-    return output to sections
+
+    val durationMs = ((totalFrames.toLong()) * 1000L) / sampleRate
+    return RenderedStemPack(
+      trackId = track.id,
+      drums = outDrums,
+      bass = outBass,
+      choir = outChoir,
+      lead = outLead,
+      sections = sections,
+      waveformPeaks = peaks,
+      durationMs = durationMs,
+    )
   }
+
+  private fun bandSaw(phase: Double, harmonics: Int): Double {
+    var sum = 0.0
+    for (h in 1..harmonics) {
+      sum += sin(phase * h) / h
+    }
+    return sum * (2.0 / PI)
+  }
+
+  private fun toPcm16(v: Double): Short =
+    v.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
 
   private fun scaleDegreeToMidi(rootMidi: Int, degree: Int, scale: List<Long>): Int {
     val size = scale.size.coerceAtLeast(1)
@@ -753,7 +1006,7 @@ class BattleAudioEngine {
         if (v > peak) peak = v
       }
       val emphasis = if (b % 16 == step) 0.14f else 0f
-      bands[b] = (peak * 1.18f + emphasis).coerceIn(0.12f, 1.0f)
+      bands[b] = (peak * 1.18f + emphasis).coerceIn(0.14f, 1.0f)
     }
     return bands
   }
@@ -773,13 +1026,13 @@ class BattleAudioEngine {
     header.putInt(totalDataLen)
     header.put("WAVE".toByteArray(Charsets.US_ASCII))
     header.put("fmt ".toByteArray(Charsets.US_ASCII))
-    header.putInt(16) // PCM chunk size
-    header.putShort(1) // PCM format
-    header.putShort(2) // Stereo 2 channels
+    header.putInt(16)
+    header.putShort(1)
+    header.putShort(2)
     header.putInt(sampleRate)
-    header.putInt(sampleRate * 4) // Byte rate = sampleRate * channels * 2
-    header.putShort(4) // Block align = channels * 2
-    header.putShort(16) // Bits per sample
+    header.putInt(sampleRate * 4)
+    header.putShort(4)
+    header.putShort(16)
     header.put("data".toByteArray(Charsets.US_ASCII))
     header.putInt(dataSize)
     baos.write(header.array())

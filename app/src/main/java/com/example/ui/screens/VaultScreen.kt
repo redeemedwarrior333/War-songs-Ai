@@ -2,9 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +25,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +78,7 @@ import com.example.ui.theme.EmberCrimson
 import com.example.ui.theme.EmeraldShield
 import com.example.ui.theme.ForgedSurface
 import com.example.ui.theme.ForgedSurfaceElevated
+import com.example.ui.theme.IvoryText
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SubtleOutline
@@ -79,7 +86,8 @@ import com.example.viewmodel.UiState
 
 private enum class VaultFilter(val label: String) {
   ALL("All Tracks"),
-  MY_VAULT("My Vault"),
+  MY_VAULT("My Library"),
+  TRENDING("Trending"),
   PUBLIC_ARENA("Public Arena"),
   EXPORTED("Exported Masters"),
 }
@@ -95,6 +103,7 @@ fun VaultScreen(
   onPlayTrack: (BattleTrack) -> Unit,
   onSelectTrack: (BattleTrack) -> Unit,
   onRemixTrack: (BattleTrack) -> Unit,
+  onExtendTrack: (BattleTrack) -> Unit,
   onSharePlatform: (BattleTrack, SocialPlatform) -> Unit,
   onExportWav: (BattleTrack, ExportFormat) -> Unit,
   onToggleVisibility: (BattleTrack) -> Unit,
@@ -103,14 +112,29 @@ fun VaultScreen(
   contentPadding: PaddingValues,
 ) {
   var activeFilter by remember { mutableStateOf(VaultFilter.ALL) }
+  var searchQuery by remember { mutableStateOf("") }
 
   val filteredTracks =
-    remember(allTracks, activeFilter, currentUserId) {
-      when (activeFilter) {
-        VaultFilter.ALL -> allTracks
-        VaultFilter.MY_VAULT -> allTracks.filter { it.userId == currentUserId }
-        VaultFilter.PUBLIC_ARENA -> allTracks.filter { it.visibility == "PUBLIC" }
-        VaultFilter.EXPORTED -> allTracks.filter { it.exportCount > 0L || it.exportStatus == "EXPORTED" }
+    remember(allTracks, activeFilter, currentUserId, searchQuery) {
+      val base =
+        when (activeFilter) {
+          VaultFilter.ALL -> allTracks
+          VaultFilter.MY_VAULT -> allTracks.filter { it.userId == currentUserId }
+          VaultFilter.TRENDING -> allTracks.sortedByDescending { it.playCount + it.shareCount * 2L }
+          VaultFilter.PUBLIC_ARENA -> allTracks.filter { it.visibility == "PUBLIC" }
+          VaultFilter.EXPORTED -> allTracks.filter { it.exportCount > 0L || it.exportStatus == "EXPORTED" }
+        }
+      val q = searchQuery.trim()
+      if (q.isEmpty()) {
+        base
+      } else {
+        base.filter { t ->
+          t.title.contains(q, ignoreCase = true) ||
+            t.genre.contains(q, ignoreCase = true) ||
+            t.styleTags.contains(q, ignoreCase = true) ||
+            t.lyrics.contains(q, ignoreCase = true) ||
+            t.authorName.contains(q, ignoreCase = true)
+        }
       }
     }
 
@@ -126,16 +150,32 @@ fun VaultScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-          text = "CLOUD AUDIO VAULT",
+          text = "LIBRARY & ARENA",
           style = MaterialTheme.typography.displayMedium,
           color = BurnishedGold,
         )
         Text(
-          text = "Studio tracks synced in cloud storage, remix-ready stems & 1-click social broadcast",
+          text = "Explore cloud-synced 4-stem tracks, remix styles, or extend anthems into Part II",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          placeholder = { Text("Search songs, lyrics, tags, or creators...") },
+          leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search tracks", tint = BurnishedGold) },
+          trailingIcon = {
+            if (searchQuery.isNotEmpty()) {
+              IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+              }
+            }
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().testTag("vault_search_input"),
         )
       }
     }
@@ -198,11 +238,13 @@ fun VaultScreen(
               modifier = Modifier.size(44.dp),
             )
             Text(
-              text = "No Battle Tracks Yet",
+              text = if (searchQuery.isNotBlank()) "No Matching Songs" else "No Battle Tracks Yet",
               style = MaterialTheme.typography.titleLarge,
             )
             Text(
-              text = "Compose your first neural soundtrack in the Forge to sync it to your Cloud Vault.",
+              text =
+                if (searchQuery.isNotBlank()) "Try another keyword or clear your search filter."
+                else "Compose your first neural soundtrack in the Forge to sync it to your Cloud Vault.",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -222,9 +264,9 @@ fun VaultScreen(
         val isActive = playbackState.activeTrackId == track.id
         val isPlaying = isActive && playbackState.isPlaying
         val canManage = track.userId == currentUserId || isOwner
-        val durationLabel =
+        val durationBadge =
           if (isActive && playbackState.durationMs > 0L) {
-            "${formatDurationMs(playbackState.positionMs)} / ${formatDurationMs(playbackState.durationMs)}"
+            formatDurationMs(playbackState.positionMs)
           } else {
             formatDurationMs(track.durationSeconds * 1000L)
           }
@@ -250,12 +292,36 @@ fun VaultScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Image(
-                painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
-                contentDescription = track.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(68.dp).clip(RoundedCornerShape(14.dp)),
-              )
+              Box(modifier = Modifier.size(72.dp)) {
+                Image(
+                  painter = painterResource(id = coverArtDrawableForKey(track.coverArtKey)),
+                  contentDescription = track.title,
+                  contentScale = ContentScale.Crop,
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .clip(RoundedCornerShape(14.dp))
+                      .border(
+                        1.dp,
+                        if (isPlaying) BurnishedGold else SubtleOutline,
+                        RoundedCornerShape(14.dp),
+                      ),
+                )
+                Box(
+                  modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                      .padding(4.dp)
+                      .clip(RoundedCornerShape(6.dp))
+                      .background(ObsidianVoid.copy(alpha = 0.86f))
+                      .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                  Text(
+                    text = durationBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IvoryText,
+                  )
+                }
+              }
+
               Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                   text = track.title,
@@ -289,7 +355,7 @@ fun VaultScreen(
                     shape = RoundedCornerShape(6.dp),
                   ) {
                     Text(
-                      text = "${track.bpm} BPM • ${track.musicalKey} • $durationLabel",
+                      text = "${track.bpm} BPM • ${track.musicalKey}",
                       style = MonoMetricStyle,
                       color = AzureRune,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -370,35 +436,18 @@ fun VaultScreen(
               }
             }
 
-            // Metrics & Management + Remix row
+            // Metrics + Remix & Extend Pt. II Actions + Management Icons
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                  text = "Plays ${track.playCount}  •  Shares ${track.shareCount}  •  Exports ${track.exportCount}",
-                  style = MonoMetricStyle,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(
-                  onClick = { onRemixTrack(track) },
-                  border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                  modifier = Modifier.height(48.dp).testTag("vault_remix_${track.id}"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = BurnishedGold,
-                    modifier = Modifier.size(16.dp),
-                  )
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text("Remix in Forge", color = BurnishedGold)
-                }
-              }
-
+              Text(
+                text = "Plays ${track.playCount}  •  Shares ${track.shareCount}  •  Exports ${track.exportCount}",
+                style = MonoMetricStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+              )
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (canManage) {
                   IconButton(
@@ -434,6 +483,42 @@ fun VaultScreen(
                     )
                   }
                 }
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              OutlinedButton(
+                onClick = { onRemixTrack(track) },
+                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("vault_remix_${track.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.AutoAwesome,
+                  contentDescription = null,
+                  tint = BurnishedGold,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Remix", color = BurnishedGold)
+              }
+              OutlinedButton(
+                onClick = { onExtendTrack(track) },
+                border = BorderStroke(1.dp, AzureRune.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("vault_extend_${track.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.AddCircleOutline,
+                  contentDescription = null,
+                  tint = AzureRune,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Extend Pt. II", color = AzureRune)
               }
             }
 

@@ -395,6 +395,10 @@ private fun RedeemedWarriorStudioShell(
                     viewModel.remixTrackInForge(track)
                     activeTab = WarriorTab.FORGE
                   },
+                  onExtendTrack = { track ->
+                    viewModel.extendTrackInForge(track)
+                    activeTab = WarriorTab.FORGE
+                  },
                   onSharePlatform = { track, platform ->
                     viewModel.shareToSocialPlatform(context, track, platform)
                   },
@@ -448,8 +452,14 @@ private fun RedeemedWarriorStudioShell(
       onDismiss = { viewModel.selectTrack(null) },
       onTogglePlay = { viewModel.playOrToggleTrack(track) },
       onSeekTo = viewModel::seekPlayback,
+      onToggleStem = viewModel::toggleAudioStem,
+      onResetStems = viewModel::resetAudioStems,
       onRemixTrack = { t ->
         viewModel.remixTrackInForge(t)
+        activeTab = WarriorTab.FORGE
+      },
+      onExtendTrack = { t ->
+        viewModel.extendTrackInForge(t)
         activeTab = WarriorTab.FORGE
       },
       onSharePlatform = { platform ->

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.AudioStem
 import com.example.audio.BattleAudioEngine
 import com.example.audio.PlaybackState
 import com.example.audio.SocialPlatform
@@ -47,7 +48,7 @@ sealed interface UiState<out T> {
 
 sealed interface ComposeUiState {
   data object Idle : ComposeUiState
-  data object Composing : ComposeUiState
+  data class Composing(val stageMessage: String = "Generating lyrics & harmony...") : ComposeUiState
   data class Success(val track: BattleTrack) : ComposeUiState
   data class Error(val message: String) : ComposeUiState
 }
@@ -86,6 +87,7 @@ data class ForgeFormState(
   val choirDepth: Float = 0.72f,
   val subBassWeight: Float = 0.88f,
   val isPublicVisibility: Boolean = true,
+  val extendSourceTitle: String = "",
 )
 
 class WarriorViewModel(
@@ -264,10 +266,45 @@ class WarriorViewModel(
         choirDepth = track.choirPadDepth.toFloat().coerceIn(0.1f, 1.0f),
         subBassWeight = track.subBassWeight.toFloat().coerceIn(0.1f, 1.0f),
         isPublicVisibility = track.visibility == "PUBLIC",
+        extendSourceTitle = "",
       )
     _composeState.value = ComposeUiState.Idle
     _selectedTrack.value = null
     _statusBanner.value = "Loaded \"${track.title}\" into Custom Remix Studio."
+  }
+
+  fun extendTrackInForge(track: BattleTrack) {
+    val lastVerse =
+      track.lyrics.lines().takeLast(6).joinToString("\n").trim()
+    val seedLyrics =
+      buildString {
+        if (lastVerse.isNotBlank()) {
+          append("[Previous Outro]\n")
+          append(lastVerse)
+          append("\n\n")
+        }
+        append("[Bridge - Escalation]\n\n[Drop - Final Climax]\n")
+      }
+    _forgeForm.value =
+      _forgeForm.value.copy(
+        isCustomMode = true,
+        prompt = "Part II climax continuation of ${track.title}: ${track.subtitle}",
+        customTitle = "${track.title} (Pt. II)",
+        customLyrics = seedLyrics.take(1400),
+        styleTags = track.styleTags.ifBlank { "${track.genre.lowercase()}, final climax, key lift" },
+        instrumentalOnly = track.instrumentalOnly,
+        genre = track.genre,
+        neuralAlgorithm = track.neuralAlgorithm,
+        targetBpm = track.bpm.toInt().coerceIn(80, 175),
+        brassIntensity = (track.brassIntensity.toFloat() + 0.08f).coerceIn(0.1f, 1.0f),
+        choirDepth = (track.choirPadDepth.toFloat() + 0.1f).coerceIn(0.1f, 1.0f),
+        subBassWeight = track.subBassWeight.toFloat().coerceIn(0.1f, 1.0f),
+        isPublicVisibility = track.visibility == "PUBLIC",
+        extendSourceTitle = track.title,
+      )
+    _composeState.value = ComposeUiState.Idle
+    _selectedTrack.value = null
+    _statusBanner.value = "Extending \"${track.title}\" into Part II..."
   }
 
   fun generateLyricsForForge() {
@@ -317,7 +354,7 @@ class WarriorViewModel(
     val audioFormatLabel = profile?.tierEnum()?.audioQualityLabel ?: "WAV 44.1kHz 16-bit"
 
     viewModelScope.launch {
-      _composeState.value = ComposeUiState.Composing
+      _composeState.value = ComposeUiState.Composing("1/2 • Streaming Gemini 4 lyrics & neural score...")
       val composedResult =
         composerService.composeBattleTrack(
           userId = currentUserId,
@@ -335,15 +372,19 @@ class WarriorViewModel(
           subBassWeight = form.subBassWeight,
           visibility = if (form.isPublicVisibility) "PUBLIC" else "PRIVATE",
           audioFormatLabel = audioFormatLabel,
+          extendSourceTitle = form.extendSourceTitle,
         )
 
       composedResult.fold(
         onSuccess = { generated ->
+          _composeState.value = ComposeUiState.Composing("2/2 • Syncing 4-stem score to Cloud Vault...")
           val saveResult = repository.saveComposedTrack(generated)
           saveResult.fold(
             onSuccess = { savedTrack ->
+              _forgeForm.value = _forgeForm.value.copy(extendSourceTitle = "")
               _composeState.value = ComposeUiState.Success(savedTrack)
-              _statusBanner.value = "\"${savedTrack.title}\" forged & synced to Cloud Vault!"
+              _statusBanner.value = "\"${savedTrack.title}\" forged & ready in stereo!"
+              audioEngine.resetStems()
               playOrToggleTrack(savedTrack)
             },
             onFailure = { err ->
@@ -392,6 +433,14 @@ class WarriorViewModel(
 
   fun seekPlayback(fraction: Float) {
     audioEngine.seekTo(fraction)
+  }
+
+  fun toggleAudioStem(stem: AudioStem) {
+    audioEngine.toggleStem(stem)
+  }
+
+  fun resetAudioStems() {
+    audioEngine.resetStems()
   }
 
   fun stopAudio() {

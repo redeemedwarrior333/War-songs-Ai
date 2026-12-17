@@ -69,7 +69,9 @@ import com.example.core.GoogleSignInButton
 import com.example.core.checkPendingFederatedSignIn
 import com.example.core.onFederatedProviderClicked
 import com.example.core.onGoogleAccountPickerClicked
+import com.example.ui.theme.AuthCrimsonTint
 import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.DeckGradientTop
 import com.example.ui.theme.EmberCrimson
 import com.example.ui.theme.ForgedSurface
 import com.example.ui.theme.ObsidianVoid
@@ -109,7 +111,7 @@ fun AuthScreen(
         Modifier.fillMaxSize()
           .background(
             Brush.verticalGradient(
-              colors = listOf(Color(0xFF191224), ObsidianVoid, Color(0xFF160B10)),
+              colors = listOf(DeckGradientTop, ObsidianVoid, AuthCrimsonTint),
             )
           )
           .padding(innerPadding),
@@ -181,8 +183,8 @@ fun AuthScreen(
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
               FeatureBullet(
                 icon = Icons.Filled.AutoAwesome,
-                title = "Neural Score Synthesis",
-                subtitle = "Compose multi-layer war drums, brass, and choir with Gemini AI.",
+                title = "Suno-Grade 4-Stem AI Forge",
+                subtitle = "Compose songs, lyrics, and real-time 4-stem mixes with Gemini AI.",
               )
               FeatureBullet(
                 icon = Icons.Filled.CloudQueue,
