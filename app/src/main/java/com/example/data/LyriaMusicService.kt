@@ -163,14 +163,16 @@ class LyriaMusicService(private val appContext: Context) {
    * candidates[].content.parts[].inlineData (Generative Language style).
    */
   private fun parseAudioPayload(response: JSONObject): Pair<ByteArray, String>? {
-    response.optJSONObject("output_audio")?.let { audio ->
+    val audio = response.optJSONObject("output_audio")
+    if (audio != null) {
       val data = audio.optString("data", "")
       if (data.isNotBlank()) {
         val mime = audio.optString("mimeType", "").ifBlank { "audio/mpeg" }
         return Base64.decode(data, Base64.DEFAULT) to mime
       }
     }
-    response.optJSONArray("predictions")?.let { predictions ->
+    val predictions = response.optJSONArray("predictions")
+    if (predictions != null) {
       for (i in 0 until predictions.length()) {
         val prediction = predictions.optJSONObject(i) ?: continue
         val data = prediction.optString("audioContent", "")
@@ -180,9 +182,11 @@ class LyriaMusicService(private val appContext: Context) {
         }
       }
     }
-    response.optJSONArray("candidates")?.let { candidates ->
+    val candidates = response.optJSONArray("candidates")
+    if (candidates != null) {
       for (i in 0 until candidates.length()) {
-        val parts = candidates.optJSONObject(i)?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+        val content = candidates.optJSONObject(i)?.optJSONObject("content") ?: continue
+        val parts = content.optJSONArray("parts") ?: continue
         for (j in 0 until parts.length()) {
           val inline = parts.optJSONObject(j)?.optJSONObject("inlineData") ?: continue
           val data = inline.optString("data", "")
@@ -196,7 +200,7 @@ class LyriaMusicService(private val appContext: Context) {
     return null
   }
 
-  companion object {
+    companion object {
     private const val TAG = "LyriaMusicService"
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
     private const val MODEL_CLIP = "lyria-3-clip-preview"
