@@ -357,7 +357,7 @@ class BattleAudioEngine {
           while (isActive) {
             pendingSeekFraction?.let { frac ->
               pendingSeekFraction = null
-              player.seekTo((frac * durationMs).toLong().coerceIn(0L, (durationMs - 1).coerceAtLeast(0L)))
+              player.seekTo(((frac * durationMs).toLong().coerceIn(0L, (durationMs - 1).coerceAtLeast(0L))).toInt())
             }
             val posMs = player.currentPosition.toLong()
             _playbackState.value =
