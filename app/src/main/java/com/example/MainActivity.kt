@@ -70,6 +70,7 @@ import com.example.core.configureAppCheck
 import com.example.core.signOut
 import com.example.data.LyriaMusicService
 import com.example.data.NeuralComposerService
+import com.example.data.SunoMusicService
 import com.example.data.WarriorRepository
 import com.example.ui.components.NowPlayingBar
 import com.example.ui.components.TrackDetailSheet
@@ -187,6 +188,7 @@ fun AppNavigation() {
                   repository = WarriorRepository(db),
                   composerService = NeuralComposerService(),
                   lyriaService = LyriaMusicService(app),
+                  sunoService = SunoMusicService(app),
                   audioEngine = BattleAudioEngine(),
                   currentUserId = uid,
                 )
