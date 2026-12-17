@@ -8,6 +8,17 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val geminiApiKey: String =
+  sequenceOf(".env", ".env.example")
+    .map { rootProject.file(it) }
+    .filter { it.exists() }
+    .flatMap { file -> file.readLines().asSequence() }
+    .firstOrNull { it.trim().startsWith("GEMINI_API_KEY=") }
+    ?.substringAfter('=')
+    ?.trim()
+    ?.removeSurrounding("\"")
+    .orEmpty()
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -20,6 +31,9 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Studio Vocal Engine (Lyria 3) key: set GEMINI_API_KEY=<your key> in the root .env file.
+    buildConfigField("String", "GEMINI_API_KEY", "\"" + geminiApiKey + "\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +90,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("GEMINI_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
