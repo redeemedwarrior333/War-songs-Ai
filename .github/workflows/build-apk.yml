@@ -81,10 +81,7 @@ jobs:
       - name: Emit errors as annotations
         if: failure()
         run: |
-          grep -E "^[^ ]*(error|Error|FAILURE|Caused by)" build-log.txt | head -40 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
-          grep -E "^e: " build-log.txt | head -20 | while IFS= read -r line; do
+          grep -E "error:|FAILURE|Caused by|^e: " build-log.txt | grep -v "Note:" | head -60 | while IFS= read -r line; do
             echo "::error::$line"
           done
 
